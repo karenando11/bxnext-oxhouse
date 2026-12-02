@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import ipaddress
 import os
 import socket
 from datetime import date
@@ -67,21 +66,21 @@ def golden_day(golden_path: Path, runway_path: Path) -> tuple[Any, list[dict[str
 
 @pytest.fixture(autouse=True)
 def no_outbound_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Global rule: tests never reach the network. Only loopback (the test database) is allowed."""
-    real_connect = socket.socket.connect
+    """Global rule: tests never reach the network.
 
-    def guarded(self: socket.socket, address: Any) -> Any:
-        if isinstance(address, tuple) and address:
-            host = str(address[0])
-            try:
-                loopback = ipaddress.ip_address(host).is_loopback
-            except ValueError:
-                loopback = host == "localhost"
-            if not loopback:
-                raise AssertionError(f"A test tried to open a network connection to {host}")
+    Every Python-level internet connection is refused, loopback included: an HTTP proxy on
+    loopback would otherwise carry a "local" connection out to the internet. The test database is
+    unaffected, because the PostgreSQL driver opens its sockets in C and never passes through here.
+    """
+
+    def refuse(self: socket.socket, address: Any) -> Any:
+        if self.family in (socket.AF_INET, socket.AF_INET6):
+            host = address[0] if isinstance(address, tuple) and address else address
+            raise AssertionError(f"A test tried to open a network connection to {host}")
         return real_connect(self, address)
 
-    monkeypatch.setattr(socket.socket, "connect", guarded)
+    real_connect = socket.socket.connect
+    monkeypatch.setattr(socket.socket, "connect", refuse)
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
