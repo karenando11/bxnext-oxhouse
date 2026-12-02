@@ -560,10 +560,16 @@ def test_the_page_reads_only_the_read_model_and_the_study_versions(signed_in: Cl
     signed_in.get("/api/company/ABEO")  # warm the session and content-type caches
     with CaptureQueriesContext(connection) as queries:
         assert signed_in.get("/api/company/ABEO").status_code == 200
-    allowed = {"company_page", "trials_ctstudyversion", "django_session", "auth_user"}
+    allowed = {
+        "company_page",
+        "trials_ctstudyversion",
+        "platform_setting",  # the two stale limits
+        "django_session",
+        "auth_user",
+    }
     touched: set[str] = set()
     for query in queries.captured_queries:
         touched |= set(re.findall(r'(?:from|join)\s+"?(\w+)"?', query["sql"], flags=re.IGNORECASE))
     assert touched <= allowed, touched - allowed
     assert {"company_page", "trials_ctstudyversion"} <= touched
-    assert len(queries) <= 6
+    assert len(queries) <= 8

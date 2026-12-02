@@ -9,6 +9,9 @@ Two fixes to ``insider_metric_at``:
   time. Before, a fetch made later made an earlier date look fetched, and a fetch at 23:30 ET
   (already tomorrow in UTC) gave an age of -1.
 
+* The days after which the metrics count as stale come from the setting
+  ``max_age.insider_days`` (default 7), as the requirements say, not from a number in the SQL.
+
 The view ``sec_form4_filing_effective`` is no longer read by anything and is dropped.
 """
 
@@ -101,7 +104,14 @@ SELECT f.company_id,
        CASE WHEN f.last_ok IS NULL THEN 'unavailable' ELSE 'ok' END,
        CASE WHEN f.last_ok IS NULL THEN ARRAY['fetch_error']::text[] ELSE ARRAY[]::text[] END,
        (as_of - f.last_ok)::integer,
-       coalesce((as_of - f.last_ok) > 7, true)
+       coalesce(
+           (as_of - f.last_ok) > coalesce(
+               (SELECT (s.value #>> '{}')::numeric FROM platform_setting s
+                WHERE s.key = 'max_age.insider_days' AND jsonb_typeof(s.value) = 'number'),
+               7
+           ),
+           true
+       )
 FROM feed f
 LEFT JOIN per_company p ON p.company_id = f.company_id
 LEFT JOIN owners o ON o.company_id = f.company_id
@@ -114,7 +124,7 @@ def _before(name):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("sec", "0003_runwaycalc_notes")]
+    dependencies = [("sec", "0003_runwaycalc_notes"), ("platform", "0002_seed_settings")]
 
     operations = [
         migrations.RunSQL(

@@ -9,7 +9,7 @@ DEFAULT_SCREEN = {
     "avg_vol_min_k": 50,
     "shares_outstanding_max_m": 500,
     "composite_floor": 5.0,
-    "outlier_floor": None,
+    "outlier_floor": 0,
     "include_sparse": True,
 }
 

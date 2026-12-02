@@ -9,6 +9,7 @@ stores.
 from __future__ import annotations
 
 import csv
+import math
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -20,7 +21,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
 from apps.companies.models import TickerHistory
-from apps.platform.models import Setting
+from apps.platform.calendar import trading_days_between
+from apps.platform.settings_store import get_int_setting
 from apps.screener.filters import (
     DEFAULT_NEAR_LINE_MARGIN,
     ScreenConfig,
@@ -32,6 +34,7 @@ from apps.screener.filters import (
     screen,
 )
 from apps.screener.models import FunnelEvent, ScreenDefinition
+from apps.screener.service import default_definition
 from apps.web.auth_views import api_login_required, error, read_json
 from apps.web.models import CompanyPage
 from scoring_engine import display_score
@@ -67,10 +70,9 @@ CSV_COLUMNS = (
 )
 PAGE_FIELDS = (
     "company_id", "ticker", "company_name", "industry", "mcap_musd", "price", "avg_vol_k",
-    "shr_out_m", "composite", "cash_health", "milestone", "outlier", "recency",
+    "shr_out_m", "composite", "cash_health", "milestone", "outlier",
     "peer_group_key", "is_sparse", "runway_months", "clinical_date", "clinical_phase",
     "clinical_overdue", "next_event_source", "financing_date", "as_of_date", "is_fixture",
-    "score_run_id",
 )  # fmt: skip
 
 
@@ -86,7 +88,6 @@ class Page:
     details: dict[int, dict[str, Any]]
     as_of_date: date
     is_fixture: bool
-    score_run_id: int
 
 
 def load_page() -> Page | None:
@@ -113,15 +114,10 @@ def load_page() -> Page | None:
         details={r["company_id"]: r for r in records},
         as_of_date=first["as_of_date"],
         is_fixture=first["is_fixture"],
-        score_run_id=first["score_run_id"],
     )
 
 
 # ------------------------------------------------------------------------------- filters
-
-
-def default_definition() -> ScreenDefinition | None:
-    return ScreenDefinition.objects.filter(is_default=True).first()
 
 
 def parse_config(request: HttpRequest) -> ScreenConfig:
@@ -133,13 +129,17 @@ def parse_config(request: HttpRequest) -> ScreenConfig:
     base_plain: dict[str, Any] = {}
     screen_id = request.GET.get("screen")
     if screen_id:
-        saved = ScreenDefinition.objects.filter(pk=screen_id if screen_id.isdigit() else -1).first()
+        # isascii: str.isdigit() also accepts digits such as "²", which int() rejects
+        valid = screen_id.isascii() and screen_id.isdigit()
+        saved = ScreenDefinition.objects.filter(pk=int(screen_id) if valid else -1).first()
         if saved is None:
             raise ScreenConfigError("screen: no such saved screen")
         base_plain = dict(saved.config)
     else:
-        default = default_definition()
-        base_plain = dict(default.config) if default else {}
+        try:
+            base_plain = dict(default_definition().config)
+        except ScreenDefinition.DoesNotExist:
+            base_plain = {}
     overrides: dict[str, Any] = {}
     for name in NUMERIC_FILTERS:
         if name in request.GET:
@@ -167,9 +167,13 @@ def bad_filters(exc: ScreenConfigError) -> JsonResponse:
 
 
 def freshness(page: Page) -> dict[str, Any]:
-    stale_days = _stale_days()
-    age = (market_today() - page.as_of_date).days
-    stale = age > stale_days
+    """How old the data is. It is stale after more than ``stale.snapshot_days`` trading days, so a
+    weekend or a market holiday does not make it look old (the company page uses the same rule)."""
+    today = market_today()
+    age = (today - page.as_of_date).days
+    stale = trading_days_between(page.as_of_date, today) > get_int_setting(
+        "stale.snapshot_days", DEFAULT_STALE_DAYS
+    )
     return {
         "as_of_date": page.as_of_date.isoformat(),
         "age_days": age,
@@ -179,21 +183,6 @@ def freshness(page: Page) -> dict[str, Any]:
         ),
         "is_fixture": page.is_fixture,
     }
-
-
-def _stale_days() -> int:
-    setting = (
-        Setting.objects.filter(key="stale.snapshot_days").values_list("value", flat=True).first()
-    )
-    return (
-        setting
-        if isinstance(setting, int) and not isinstance(setting, bool)
-        else DEFAULT_STALE_DAYS
-    )
-
-
-def _display(value: float, name: str) -> float:
-    return display_score(name, value)
 
 
 def row_payload(outcome: ScreenOutcome, page: Page) -> dict[str, Any]:
@@ -211,10 +200,10 @@ def row_payload(outcome: ScreenOutcome, page: Page) -> dict[str, Any]:
         "milestone": d["milestone"],
         "outlier": row.outlier,
         "display": {
-            "composite": _display(row.composite, "composite"),
-            "cash_health": _display(d["cash_health"], "cash_health"),
-            "milestone": _display(d["milestone"], "milestone"),
-            "outlier": _display(row.outlier, "outlier"),
+            "composite": display_score("composite", row.composite),
+            "cash_health": display_score("cash_health", d["cash_health"]),
+            "milestone": display_score("milestone", d["milestone"]),
+            "outlier": display_score("outlier", row.outlier),
         },
         "peer_group": d["peer_group_key"],
         "next_catalyst": {
@@ -359,6 +348,8 @@ def near_line(request: HttpRequest) -> JsonResponse:
     try:
         config = parse_config(request)
         margin = float(request.GET.get("margin", DEFAULT_NEAR_LINE_MARGIN))
+        if not math.isfinite(margin):
+            raise ValueError("margin")
     except ScreenConfigError as exc:
         return bad_filters(exc)
     except ValueError:
@@ -385,7 +376,7 @@ def near_line(request: HttpRequest) -> JsonResponse:
 @never_cache
 def funnel(request: HttpRequest) -> JsonResponse:
     raw = request.GET.get("days", "30")
-    if not raw.isdigit() or not 1 <= int(raw) <= MAX_FUNNEL_DAYS:
+    if not (raw.isascii() and raw.isdigit()) or not 1 <= int(raw) <= MAX_FUNNEL_DAYS:
         return error(
             400, "invalid_filters", f"days: expected a whole number from 1 to {MAX_FUNNEL_DAYS}"
         )

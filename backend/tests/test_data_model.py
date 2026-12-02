@@ -291,6 +291,7 @@ def test_seed_data_is_present_after_migration() -> None:
     default = ScreenDefinition.objects.get(is_default=True)
     assert default.config["composite_floor"] == 5.0
     assert default.config["mcap_min_musd"] == 75
+    assert default.config["outlier_floor"] == 0  # the requirement: outlier floor 0
     from apps.scoring.models import FormulaVersion
 
     assert FormulaVersion.objects.filter(name="parity", version=1).count() == 1

@@ -51,7 +51,10 @@ def _money(name):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("web", "0004_company_page_screener_fields")]
+    dependencies = [
+        ("web", "0004_company_page_screener_fields"),
+        ("scoring", "0005_scoreresult_input_resolution"),  # the view reads input_resolution
+    ]
 
     operations = [
         _add("inst_own", models.FloatField(null=True, default=None)),

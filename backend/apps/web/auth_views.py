@@ -15,7 +15,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_GET, require_http_methods, require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 LOGIN_URL = "/api/auth/login"
 
@@ -78,7 +78,7 @@ def login_view(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"authenticated": True, "username": user.get_username()})
 
 
-@require_http_methods(["POST"])
+@require_POST
 @never_cache
 def logout_view(request: HttpRequest) -> JsonResponse:
     logout(request)

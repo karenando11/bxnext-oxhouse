@@ -27,6 +27,12 @@ def seed(apps, schema_editor):
 
 
 def unseed(apps, schema_editor):
+    """Remove the seeded version unless a score run used it (a used version cannot be deleted)."""
+    ScoreRun = apps.get_model("scoring", "ScoreRun")
+    if ScoreRun.objects.filter(
+        formula_version__name="production", formula_version__version=1
+    ).exists():
+        return
     apps.get_model("scoring", "FormulaVersion").objects.filter(
         name="production", version=1
     ).delete()

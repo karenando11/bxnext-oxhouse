@@ -19,15 +19,25 @@ from typing import Any
 
 from apps.platform.calendar import trading_days_between
 from apps.platform.golden import earnings_date
-from apps.sec.runway import runway_display
+from apps.sec.runway import RunwayDisplay, runway_display
 from apps.trials.display import Study, TrialPanel, trial_panel
 from apps.web import format as fmt
 from apps.web.models import CompanyPage
 from scoring_engine import display_score
 
-MARKET_STALE_TRADING_DAYS = 3
-CASH_STALE_DAYS = 120
 SHORT_VOLUME_LABEL = "short volume, not short interest"
+
+
+@dataclass(frozen=True)
+class StaleLimits:
+    """When a page shows its stale banners: market data after this many trading days, cash data
+    after this many days since the balance-sheet date (settings ``stale.snapshot_days`` and
+    ``stale.balance_sheet_days``)."""
+
+    market_trading_days: int = 3
+    balance_sheet_days: int = 120
+
+
 NOT_YET_AVAILABLE = {"status": "not_yet_available", "value": None}
 
 # Reasons for a missing value that no collector stores (the source simply left it blank).
@@ -301,11 +311,7 @@ def _scores(row: CompanyPage) -> dict[str, Any]:
     }
 
 
-def _runway(row: CompanyPage, reasons: list[str]) -> dict[str, Any]:
-    positive = "company_cash_positive" in reasons
-    shown = runway_display(
-        row.runway_months, capped=bool(row.runway_capped), cash_flow_positive=positive
-    )
+def _runway(row: CompanyPage, reasons: list[str], shown: RunwayDisplay) -> dict[str, Any]:
     return {
         "months": row.runway_months,
         "months_label": shown.months_label or None,
@@ -365,7 +371,7 @@ def _trials(row: CompanyPage, derived: Derived) -> dict[str, Any]:
 # ----------------------------------------------------------------------------- banners, vintage
 
 
-def banners(row: CompanyPage, today: date) -> list[dict[str, str]]:
+def banners(row: CompanyPage, today: date, limits: StaleLimits) -> list[dict[str, str]]:
     """The stale-data banners that apply. Ages count trading days where the rules say so."""
     meta: dict[str, Any] = row.field_meta or {}
     found: list[dict[str, str]] = []
@@ -379,7 +385,7 @@ def banners(row: CompanyPage, today: date) -> list[dict[str, str]]:
     if row.clinical_date is not None and row.clinical_date < today:
         add("catalyst_passed", "Catalyst date has passed", "catalyst")
     sheet = row.runway_balance_sheet_date
-    if sheet is not None and (today - sheet).days > CASH_STALE_DAYS:
+    if sheet is not None and (today - sheet).days > limits.balance_sheet_days:
         add("cash_stale", "Cash data is stale", "runway")
     ages = [
         int(item["age_days"])
@@ -390,7 +396,7 @@ def banners(row: CompanyPage, today: date) -> list[dict[str, str]]:
         add("carried_input", f"Using data from {max(ages)} days ago", "scores")
     market = (meta.get("market") or {}).get("as_of")
     market_day = date.fromisoformat(market) if market else row.as_of_date
-    if trading_days_between(market_day, today) > MARKET_STALE_TRADING_DAYS:
+    if trading_days_between(market_day, today) > limits.market_trading_days:
         add("market_stale", "Market data is stale", "header")
     if (meta.get("short_volume") or {}).get(
         "is_stale"
@@ -461,15 +467,18 @@ def _insider_as_of(age_days: int | None, today: date) -> str | None:
 # ------------------------------------------------------------------------------------ the page
 
 
-def build_page(row: CompanyPage, studies: Sequence[Study], today: date) -> dict[str, Any]:
+def build_page(
+    row: CompanyPage, studies: Sequence[Study], today: date, limits: StaleLimits | None = None
+) -> dict[str, Any]:
     """The whole company page for one ``company_page`` row."""
+    limits = limits or StaleLimits()
     meta: dict[str, Any] = row.field_meta or {}
     panel = trial_panel(studies, row.as_of_date)
+    runway_reasons = list((meta.get("runway") or {}).get("reasons") or [])
     shown = runway_display(
         row.runway_months,
         capped=bool(row.runway_capped),
-        cash_flow_positive="company_cash_positive"
-        in ((meta.get("runway") or {}).get("reasons") or []),
+        cash_flow_positive="company_cash_positive" in runway_reasons,
     )
     derived = Derived(panel, shown.quarters, shown.rating, studies)
     short = meta.get("short_volume") or {}
@@ -495,7 +504,7 @@ def build_page(row: CompanyPage, studies: Sequence[Study], today: date) -> dict[
             "is_fixture": row.is_fixture,
         },
         "chart": {"provider": "tradingview", "symbol": row.ticker},
-        "banners": banners(row, today),
+        "banners": banners(row, today, limits),
         "tiles": {
             "price": _tile(row.price, fmt.usd(row.price)),
             "market_cap": _tile(row.mcap_musd, fmt.market_cap(row.mcap_musd)),
@@ -533,7 +542,7 @@ def build_page(row: CompanyPage, studies: Sequence[Study], today: date) -> dict[
             "insider_ownership": _tile(row.insider_own, fmt.percent(row.insider_own)),
         },
         "scores": _scores(row),
-        "runway": _runway(row, list((meta.get("runway") or {}).get("reasons") or [])),
+        "runway": _runway(row, runway_reasons, shown),
         "catalyst": _catalyst(row, list((meta.get("catalyst") or {}).get("reasons") or [])),
         "trials": _trials(row, derived),
         "short_selling": {

@@ -465,3 +465,37 @@ def test_company_page_has_one_row_per_scored_company() -> None:
     for _ in range(3):
         f.score_result(run, f.company())
     assert CompanyPage.objects.count() == 3
+
+
+@pytest.mark.django_db
+def test_a_company_with_two_open_tickers_still_has_one_page_row() -> None:
+    co = f.company()
+    f.ticker(co, ticker="OLDX", valid_from=DAY - timedelta(days=400))  # never closed
+    f.ticker(co, ticker="NEWX", valid_from=DAY - timedelta(days=30))
+    f.score_result(f.score_run(), co)
+    pages = list(CompanyPage.objects.filter(pk=co.pk))
+    assert [p.ticker for p in pages] == ["NEWX"]
+    assert CompanyPage.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_the_insider_stale_limit_is_the_setting() -> None:
+    from apps.platform.models import Setting
+
+    co = f.company()
+    fetched(co, DAY - timedelta(days=3))
+    assert insider(DAY)[co.pk]["is_stale"] is False  # 3 days, limit 7
+    Setting.objects.filter(key="max_age.insider_days").update(value=2)
+    assert insider(DAY)[co.pk]["is_stale"] is True
+
+
+@pytest.mark.django_db
+def test_the_short_volume_stale_limit_is_the_setting() -> None:
+    from apps.platform.models import Setting
+
+    co = f.company()
+    load_series(co, [0.5] * 5)
+    later = DAY + timedelta(days=4)  # four weekdays after the latest data
+    assert short_volume(later)[co.pk]["is_stale"] is False  # limit 5
+    Setting.objects.filter(key="max_age.short_volume_trading_days").update(value=3)
+    assert short_volume(later)[co.pk]["is_stale"] is True

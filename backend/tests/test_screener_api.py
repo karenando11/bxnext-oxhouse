@@ -674,3 +674,37 @@ def test_why_excluded_matches_the_export_for_five_sample_tickers(
         }
         assert reported == failed(r), r["ticker"]
         assert body["passed"] is False
+
+
+# ------------------------------------------------- input validation and freshness fixes
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad", ["²", "٣", "1²"])
+def test_non_ascii_digits_are_a_400_not_a_500(client: Client, universe: Any, bad: str) -> None:
+    # str.isdigit() accepts these, int() does not
+    assert client.get(reverse("api-screener"), {"screen": bad}).status_code == 400
+    assert client.get(reverse("api-funnel"), {"days": bad}).status_code == 400
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf"])
+def test_a_non_finite_margin_is_rejected(client: Client, universe: Any, bad: str) -> None:
+    response = client.get(reverse("api-near-the-line"), {"margin": bad})
+    assert response.status_code == 400
+    assert "margin" in response.json()["message"]
+
+
+@pytest.mark.django_db
+def test_a_weekend_does_not_make_the_data_look_stale(monkeypatch: pytest.MonkeyPatch) -> None:
+    from apps.web import screener_api
+    from apps.web.screener_api import Page
+
+    thursday, monday = date(2026, 10, 8), date(2026, 10, 12)
+    monkeypatch.setattr(screener_api, "market_today", lambda: monday)
+    page = Page(rows=[], details={}, as_of_date=thursday, is_fixture=False)
+    fresh = screener_api.freshness(page)
+    assert fresh["age_days"] == 4  # four calendar days, only two trading days
+    assert fresh["stale"] is False and fresh["stale_banner"] is None
+    monkeypatch.setattr(screener_api, "market_today", lambda: date(2026, 10, 14))
+    assert screener_api.freshness(page)["stale"] is True  # four trading days
