@@ -1,0 +1,1620 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "OxHouse Research API",
+    "version": "1.0.0",
+    "description": "JSON API for the screener, the company page and pipeline health. Sign in once; the session cookie then authorises every call. Unsafe requests (POST, DELETE) also need the CSRF token in an `X-CSRFToken` header. Errors are `{error, message}`."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This server"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Auth"
+    },
+    {
+      "name": "Screener"
+    },
+    {
+      "name": "Saved screens"
+    },
+    {
+      "name": "Company"
+    },
+    {
+      "name": "Health"
+    }
+  ],
+  "security": [
+    {
+      "sessionCookie": []
+    }
+  ],
+  "paths": {
+    "/api/auth/csrf": {
+      "get": {
+        "summary": "Set the CSRF cookie",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "The `csrftoken` cookie is set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "csrf": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Call once when the app starts.",
+        "security": []
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "summary": "Who is signed in",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "Works when signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "summary": "Sign in",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed in; the session cookie is set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object with a username and password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong username or password (`invalid_credentials`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The CSRF token is missing or wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Send the value of the `csrftoken` cookie in an `X-CSRFToken` header (the Swagger page here does it for you).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "summary": "Sign out",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          }
+        },
+        "description": "Send the value of the `csrftoken` cookie in an `X-CSRFToken` header (the Swagger page here does it for you).",
+        "security": []
+      }
+    },
+    "/api/screener/": {
+      "get": {
+        "summary": "The screener table",
+        "tags": [
+          "Screener"
+        ],
+        "responses": {
+          "200": {
+            "description": "Passing companies, ranked by composite (ties by ticker).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenerResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter is not valid (`invalid_filters`); the message names it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Filters run live over the latest completed score run.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/mcap_min_musd"
+          },
+          {
+            "$ref": "#/components/parameters/mcap_max_musd"
+          },
+          {
+            "$ref": "#/components/parameters/price_min"
+          },
+          {
+            "$ref": "#/components/parameters/avg_vol_min_k"
+          },
+          {
+            "$ref": "#/components/parameters/shares_outstanding_max_m"
+          },
+          {
+            "$ref": "#/components/parameters/composite_floor"
+          },
+          {
+            "$ref": "#/components/parameters/outlier_floor"
+          },
+          {
+            "$ref": "#/components/parameters/include_sparse"
+          },
+          {
+            "$ref": "#/components/parameters/screen"
+          }
+        ]
+      }
+    },
+    "/api/screener/export.csv": {
+      "get": {
+        "summary": "The screener table as CSV",
+        "tags": [
+          "Screener"
+        ],
+        "responses": {
+          "200": {
+            "description": "The same rows as the table. Text cells that start with `=`, `+`, `-` or `@` are prefixed with a quote.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter is not valid (`invalid_filters`); the message names it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/mcap_min_musd"
+          },
+          {
+            "$ref": "#/components/parameters/mcap_max_musd"
+          },
+          {
+            "$ref": "#/components/parameters/price_min"
+          },
+          {
+            "$ref": "#/components/parameters/avg_vol_min_k"
+          },
+          {
+            "$ref": "#/components/parameters/shares_outstanding_max_m"
+          },
+          {
+            "$ref": "#/components/parameters/composite_floor"
+          },
+          {
+            "$ref": "#/components/parameters/outlier_floor"
+          },
+          {
+            "$ref": "#/components/parameters/include_sparse"
+          },
+          {
+            "$ref": "#/components/parameters/screen"
+          }
+        ]
+      }
+    },
+    "/api/screener/near-the-line": {
+      "get": {
+        "summary": "Companies that just miss the screen",
+        "tags": [
+          "Screener"
+        ],
+        "responses": {
+          "200": {
+            "description": "Companies that fail exactly one filter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearTheLine"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter is not valid (`invalid_filters`); the message names it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "A company whose only failure is the composite floor counts only when it is within `margin` below it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/mcap_min_musd"
+          },
+          {
+            "$ref": "#/components/parameters/mcap_max_musd"
+          },
+          {
+            "$ref": "#/components/parameters/price_min"
+          },
+          {
+            "$ref": "#/components/parameters/avg_vol_min_k"
+          },
+          {
+            "$ref": "#/components/parameters/shares_outstanding_max_m"
+          },
+          {
+            "$ref": "#/components/parameters/composite_floor"
+          },
+          {
+            "$ref": "#/components/parameters/outlier_floor"
+          },
+          {
+            "$ref": "#/components/parameters/include_sparse"
+          },
+          {
+            "$ref": "#/components/parameters/screen"
+          },
+          {
+            "name": "margin",
+            "in": "query",
+            "required": false,
+            "description": "How far below the composite floor still counts. Default 0.5.",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ]
+      }
+    },
+    "/api/screener/funnel": {
+      "get": {
+        "summary": "Who entered and left the default list",
+        "tags": [
+          "Screener"
+        ],
+        "responses": {
+          "200": {
+            "description": "Events by day, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Funnel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter is not valid (`invalid_filters`); the message names it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "How many days back, 1 to 365. Default 30.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "default": 30
+            }
+          }
+        ]
+      }
+    },
+    "/api/screener/why/{ticker}": {
+      "get": {
+        "summary": "Why a company passed or was excluded",
+        "tags": [
+          "Screener"
+        ],
+        "responses": {
+          "200": {
+            "description": "Every failed filter with the actual value and the threshold.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhyExcluded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter is not valid (`invalid_filters`); the message names it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The ticker is not in the universe (`unknown_ticker`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "description": "The ticker, in any case.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "ABEO"
+          },
+          {
+            "$ref": "#/components/parameters/mcap_min_musd"
+          },
+          {
+            "$ref": "#/components/parameters/mcap_max_musd"
+          },
+          {
+            "$ref": "#/components/parameters/price_min"
+          },
+          {
+            "$ref": "#/components/parameters/avg_vol_min_k"
+          },
+          {
+            "$ref": "#/components/parameters/shares_outstanding_max_m"
+          },
+          {
+            "$ref": "#/components/parameters/composite_floor"
+          },
+          {
+            "$ref": "#/components/parameters/outlier_floor"
+          },
+          {
+            "$ref": "#/components/parameters/include_sparse"
+          },
+          {
+            "$ref": "#/components/parameters/screen"
+          }
+        ]
+      }
+    },
+    "/api/screens/": {
+      "get": {
+        "summary": "Saved screens",
+        "tags": [
+          "Saved screens"
+        ],
+        "responses": {
+          "200": {
+            "description": "All screens, the default first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedScreens"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Saved screens are shared; the owner is recorded."
+      },
+      "post": {
+        "summary": "Save a screen",
+        "tags": [
+          "Saved screens"
+        ],
+        "responses": {
+          "201": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedScreen"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The name or a filter is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The CSRF token is missing or wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "You already have a screen with that name (`name_taken`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Send the value of the `csrftoken` cookie in an `X-CSRFToken` header (the Swagger page here does it for you).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedScreenCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/screens/{screen_id}": {
+      "get": {
+        "summary": "One saved screen",
+        "tags": [
+          "Saved screens"
+        ],
+        "responses": {
+          "200": {
+            "description": "The screen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedScreen"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such screen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "screen_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete a saved screen",
+        "tags": [
+          "Saved screens"
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner, or the default screen (`forbidden`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such screen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Send the value of the `csrftoken` cookie in an `X-CSRFToken` header (the Swagger page here does it for you).",
+        "parameters": [
+          {
+            "name": "screen_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/api/company/{ticker}": {
+      "get": {
+        "summary": "The company page",
+        "tags": [
+          "Company"
+        ],
+        "responses": {
+          "200": {
+            "description": "Every block of the page and all 55 fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No page for that ticker (`unknown_ticker`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "One read of the latest completed score run plus the trial lists. Every missing value has a reason in `fields`.",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "description": "The ticker, in any case.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "ABEO"
+          }
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "summary": "Pipeline health",
+        "tags": [
+          "Health"
+        ],
+        "responses": {
+          "200": {
+            "description": "What the last daily batch did and what needs attention.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (`authentication_required`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "sessionid",
+        "description": "Sign in first (POST /api/auth/login, or the Django admin login). The browser sends the cookie by itself."
+      }
+    },
+    "parameters": {
+      "mcap_min_musd": {
+        "name": "mcap_min_musd",
+        "in": "query",
+        "required": false,
+        "description": "Minimum market cap, USD millions. A number, or `off`, `null`, `none` or an empty value to switch the filter off. A filter that is left out takes its value from the default screen (or from `screen`).",
+        "schema": {
+          "type": "string"
+        },
+        "example": "75"
+      },
+      "mcap_max_musd": {
+        "name": "mcap_max_musd",
+        "in": "query",
+        "required": false,
+        "description": "Maximum market cap, USD millions. A number, or `off`, `null`, `none` or an empty value to switch the filter off. A filter that is left out takes its value from the default screen (or from `screen`).",
+        "schema": {
+          "type": "string"
+        },
+        "example": "1000"
+      },
+      "price_min": {
+        "name": "price_min",
+        "in": "query",
+        "required": false,
+        "description": "Minimum price, USD. A number, or `off`, `null`, `none` or an empty value to switch the filter off. A filter that is left out takes its value from the default screen (or from `screen`).",
+        "schema": {
+          "type": "string"
+        },
+        "example": "1"
+      },
+      "avg_vol_min_k": {
+        "name": "avg_vol_min_k",
+        "in": "query",
+        "required": false,
+        "description": "Minimum average volume, thousands of shares. A number, or `off`, `null`, `none` or an empty value to switch the filter off. A filter that is left out takes its value from the default screen (or from `screen`).",
+        "schema": {
+          "type": "string"
+        },
+        "example": "50"
+      },
+      "shares_outstanding_max_m": {
+        "name": "shares_outstanding_max_m",
+        "in": "query",
+        "required": false,
+        "description": "Maximum shares outstanding, millions. A number, or `off`, `null`, `none` or an empty value to switch the filter off. A filter that is left out takes its value from the default screen (or from `screen`).",
+        "schema": {
+          "type": "string"
+        },
+        "example": "500"
+      },
+      "composite_floor": {
+        "name": "composite_floor",
+        "in": "query",
+        "required": false,
+        "description": "Minimum composite score. A number, or `off`, `null`, `none` or an empty value to switch the filter off. A filter that is left out takes its value from the default screen (or from `screen`).",
+        "schema": {
+          "type": "string"
+        },
+        "example": "5.5"
+      },
+      "outlier_floor": {
+        "name": "outlier_floor",
+        "in": "query",
+        "required": false,
+        "description": "Minimum outlier score. A number, or `off`, `null`, `none` or an empty value to switch the filter off. A filter that is left out takes its value from the default screen (or from `screen`).",
+        "schema": {
+          "type": "string"
+        },
+        "example": "0"
+      },
+      "include_sparse": {
+        "name": "include_sparse",
+        "in": "query",
+        "required": false,
+        "description": "Include companies in peer groups that are too small to score properly.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "true",
+            "false"
+          ]
+        }
+      },
+      "screen": {
+        "name": "screen",
+        "in": "query",
+        "required": false,
+        "description": "Id of a saved screen to start from. Other filters override it.",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "example": "authentication_required"
+          },
+          "message": {
+            "type": "string"
+          },
+          "login_url": {
+            "type": "string",
+            "description": "Only on a 401."
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ]
+      },
+      "Filters": {
+        "type": "object",
+        "properties": {
+          "mcap_min_musd": {
+            "type": "number",
+            "nullable": true
+          },
+          "mcap_max_musd": {
+            "type": "number",
+            "nullable": true
+          },
+          "price_min": {
+            "type": "number",
+            "nullable": true
+          },
+          "avg_vol_min_k": {
+            "type": "number",
+            "nullable": true
+          },
+          "shares_outstanding_max_m": {
+            "type": "number",
+            "nullable": true
+          },
+          "composite_floor": {
+            "type": "number",
+            "nullable": true
+          },
+          "outlier_floor": {
+            "type": "number",
+            "nullable": true
+          },
+          "include_sparse": {
+            "type": "boolean"
+          }
+        },
+        "description": "Every filter; a null switches that filter off."
+      },
+      "Failure": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "price_min"
+          },
+          "filter": {
+            "type": "string",
+            "enum": [
+              "market_cap",
+              "price",
+              "avg_volume",
+              "shares_outstanding",
+              "composite",
+              "outlier",
+              "peer_group"
+            ]
+          },
+          "actual": {
+            "description": "The company's value; null when it is missing.",
+            "nullable": true
+          },
+          "threshold": {
+            "description": "The limit it missed.",
+            "nullable": true
+          },
+          "comparison": {
+            "type": "string",
+            "enum": [
+              "at_least",
+              "at_most",
+              "present",
+              "not_sparse"
+            ]
+          }
+        }
+      },
+      "SavedScreen": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Filters"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ScreenerRow": {
+        "type": "object",
+        "properties": {
+          "rank": {
+            "type": "integer"
+          },
+          "company_id": {
+            "type": "integer"
+          },
+          "ticker": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "mcap_musd": {
+            "type": "number",
+            "nullable": true
+          },
+          "price": {
+            "type": "number",
+            "nullable": true
+          },
+          "composite": {
+            "type": "number"
+          },
+          "cash_health": {
+            "type": "number"
+          },
+          "milestone": {
+            "type": "number"
+          },
+          "outlier": {
+            "type": "number"
+          },
+          "display": {
+            "type": "object",
+            "properties": {
+              "composite": {
+                "type": "number"
+              },
+              "cash_health": {
+                "type": "number"
+              },
+              "milestone": {
+                "type": "number"
+              },
+              "outlier": {
+                "type": "number"
+              }
+            },
+            "description": "The four scores rounded half up to one decimal, as they are shown."
+          },
+          "peer_group": {
+            "type": "string"
+          },
+          "next_catalyst": {
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date",
+                "nullable": true
+              },
+              "phase": {
+                "type": "string",
+                "nullable": true
+              },
+              "overdue": {
+                "type": "boolean",
+                "nullable": true
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "clinical",
+                  "financing",
+                  "none"
+                ],
+                "nullable": true
+              },
+              "financing_date": {
+                "type": "string",
+                "format": "date",
+                "nullable": true
+              }
+            }
+          },
+          "runway_months": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "description": "Scores are unrounded; `display` has them as shown."
+      },
+      "ScreenerResponse": {
+        "type": "object",
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "age_days": {
+            "type": "integer",
+            "description": "Calendar days since the score run's market date."
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "True after more than `stale.snapshot_days` trading days (default 3)."
+          },
+          "stale_banner": {
+            "type": "string",
+            "nullable": true
+          },
+          "is_fixture": {
+            "type": "boolean",
+            "description": "True when the data is a fixture load."
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Filters"
+          },
+          "universe_n": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScreenerRow"
+            }
+          }
+        },
+        "description": "With no completed score run the response is `{empty: true, count: 0, rows: [], message}`."
+      },
+      "WhyExcluded": {
+        "type": "object",
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "age_days": {
+            "type": "integer",
+            "description": "Calendar days since the score run's market date."
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "True after more than `stale.snapshot_days` trading days (default 3)."
+          },
+          "stale_banner": {
+            "type": "string",
+            "nullable": true
+          },
+          "is_fixture": {
+            "type": "boolean",
+            "description": "True when the data is a fixture load."
+          },
+          "ticker": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "rank": {
+            "type": "integer",
+            "nullable": true
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Filters"
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Failure"
+            }
+          }
+        }
+      },
+      "NearTheLine": {
+        "type": "object",
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "age_days": {
+            "type": "integer",
+            "description": "Calendar days since the score run's market date."
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "True after more than `stale.snapshot_days` trading days (default 3)."
+          },
+          "stale_banner": {
+            "type": "string",
+            "nullable": true
+          },
+          "is_fixture": {
+            "type": "boolean",
+            "description": "True when the data is a fixture load."
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Filters"
+          },
+          "margin": {
+            "type": "number"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ScreenerRow"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "failures": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Failure"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Funnel": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "entered": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ticker": {
+                        "type": "string"
+                      },
+                      "company": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": "string",
+                        "enum": [
+                          "passed",
+                          "excluded",
+                          "absent"
+                        ]
+                      },
+                      "to": {
+                        "type": "string",
+                        "enum": [
+                          "passed",
+                          "excluded",
+                          "absent"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "The failed filters, `passed_all_filters`, `new_to_universe` or `left_universe`."
+                      }
+                    }
+                  }
+                },
+                "left": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ticker": {
+                        "type": "string"
+                      },
+                      "company": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": "string",
+                        "enum": [
+                          "passed",
+                          "excluded",
+                          "absent"
+                        ]
+                      },
+                      "to": {
+                        "type": "string",
+                        "enum": [
+                          "passed",
+                          "excluded",
+                          "absent"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "The failed filters, `passed_all_filters`, `new_to_universe` or `left_universe`."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "SavedScreens": {
+        "type": "object",
+        "properties": {
+          "screens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedScreen"
+            }
+          }
+        }
+      },
+      "SavedScreenCreate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Strict screen"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Filters",
+            "description": "Filters to save. Unknown keys give 400; missing ones keep their defaults."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "CompanyPage": {
+        "type": "object",
+        "properties": {
+          "ticker": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "is_fixture": {
+            "type": "boolean"
+          },
+          "header": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Ticker, company, industry, peer group, data dates."
+          },
+          "chart": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "`{provider: tradingview, symbol}`; nothing is stored."
+          },
+          "banners": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "block": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The stale-data banners that apply."
+          },
+          "tiles": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Price, market cap, distances, ownership and so on."
+          },
+          "momentum": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "RSI, volume and performance."
+          },
+          "balance_sheet": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Cash per share, ratios and margins."
+          },
+          "ownership": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Short float, institutional and insider ownership."
+          },
+          "scores": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The five scores with their components."
+          },
+          "runway": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Cash, burn, months, quarters, rating and the cap."
+          },
+          "catalyst": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The chosen date, phase and every candidate."
+          },
+          "trials": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Counts, next milestone, pipeline and indications."
+          },
+          "short_selling": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Short volume (not short interest)."
+          },
+          "insider": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Form 4 activity over 90 days."
+          },
+          "vintage": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "description": "Each block's as-of date and source."
+          },
+          "fields": {
+            "type": "object",
+            "description": "All 55 fields keyed by name; each has a value or a reason.",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "nullable": true
+                },
+                "reason": {
+                  "type": "string",
+                  "nullable": true
+                }
+              }
+            }
+          }
+        },
+        "description": "Everything the company page shows. See docs/api.md for every key."
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_batch": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true,
+            "description": "The latest batch and its steps."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "description": "Last success and last failure per feed."
+          },
+          "quality_checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "description": "Checks of the last batch, failures first."
+          },
+          "inputs": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true,
+            "description": "Fresh, carried, expired, missing."
+          },
+          "active_alerts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "description": "Conditions raised now."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "description": "The last 30 batch runs."
+          }
+        }
+      },
+      "Login": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "authenticated": {
+            "type": "boolean"
+          },
+          "username": {
+            "type": "string",
+            "description": "When signed in."
+          }
+        }
+      }
+    }
+  }
+}

@@ -3,6 +3,21 @@
 JSON over HTTP under `/api/`. The React frontend is the only intended client. Sign-in is a session
 cookie with CSRF protection.
 
+## Interactive documentation
+
+- **Swagger page:** `/api/docs` shows every endpoint with its parameters and responses and lets you
+  try a call. Sign in first at `/admin/login/` with a staff account (for example the one
+  `createsuperuser` makes); `/api/docs` sends you there if you are not signed in. The page adds the
+  CSRF token to POST and DELETE calls for you.
+- **The description itself:** `/api/openapi.json` (OpenAPI 3.0), and a copy in `docs/openapi.json`
+  for importing into Postman, Bruno or a code generator.
+- **Keeping it in step:** the description is written in `backend/apps/web/openapi.py`. A test fails
+  when a route is missing from it, when a path or method does not exist, or when `docs/openapi.json`
+  is out of date. After changing it, refresh the copy with
+  `python manage.py export_openapi > ../docs/openapi.json` from `backend/`.
+- The company page and the health report are described by their top-level keys; this file describes
+  every key.
+
 ## Authentication
 
 | Endpoint | Method | Purpose |

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from django.urls import path
 
-from apps.web import auth_views, company_api, health_api, screener_api
+from apps.web import auth_views, company_api, docs_views, health_api, screener_api
 
 urlpatterns = [
     path("auth/csrf", auth_views.csrf, name="api-csrf"),
@@ -20,4 +20,6 @@ urlpatterns = [
     path("health", health_api.health, name="api-health"),
     path("screens/", screener_api.screens, name="api-screens"),
     path("screens/<int:screen_id>", screener_api.screen_detail, name="api-screen"),
+    path("docs", docs_views.docs, name="api-docs"),
+    path("openapi.json", docs_views.openapi_json, name="api-openapi"),
 ]

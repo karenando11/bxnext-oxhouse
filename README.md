@@ -237,7 +237,9 @@ applies them to the `company_page` read model.
 
 The backend serves JSON under `/api/` for the React frontend: sign-in, the screener table with live
 filters, why-excluded, near-the-line, the funnel log, saved screens and a CSV export. See
-`docs/api.md`.
+`docs/api.md`. With the app running, **`/api/docs`** is a Swagger page for trying every endpoint (sign
+in first at `/admin/login/` with a staff account), and `docs/openapi.json` is the same description
+for importing into a REST client.
 
 ### Databases: local, development and production
 
