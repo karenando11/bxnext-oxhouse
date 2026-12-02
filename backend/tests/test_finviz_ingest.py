@@ -12,6 +12,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from apps.companies.models import Company, TickerHistory
+from apps.marketdata.finviz.client import Download
 from apps.marketdata.finviz.columns import FIELDS, NUMERIC_FIELDS
 from apps.marketdata.finviz.ingest import (
     FinvizIngestFailed,
@@ -516,9 +517,7 @@ def test_the_contract_check_reports_the_match_and_saves_the_file(
     monkeypatch.setenv("FINVIZ_AUTH_TOKEN", TOKEN)
     monkeypatch.setattr(
         "apps.marketdata.management.commands.finviz_contract_check.download",
-        lambda request: __import__("apps.marketdata.finviz.client", fromlist=["x"]).Download(
-            raw, 200, 1, request.public_url()
-        ),
+        lambda request: Download(raw, 200, 1),
     )
     target = tmp_path / "private" / "raw.csv"
     call_command("finviz_contract_check", "--save", str(target))
@@ -530,3 +529,29 @@ def test_the_contract_check_reports_the_match_and_saves_the_file(
     assert TOKEN not in out
     assert FinvizSnapshot.objects.count() == 0  # the check writes nothing
     assert PipelineRun.objects.count() == 0
+
+
+# ------------------------------------------- a failure inside the load is recorded, not lost
+
+
+@pytest.mark.django_db
+def test_a_failure_while_loading_fails_the_run_instead_of_leaving_it_open(
+    storage: LocalRawStorage,
+) -> None:
+    rows = universe(5)
+    rows[2] = company_row("T002", 2, industry_raw="x" * 300)  # longer than the column allows
+    with pytest.raises(FinvizIngestFailed) as raised:
+        ingest(content=export_csv(rows), storage=storage)
+    assert raised.value.reason_code == "parse_error"
+    run, call = raised.value.run, raised.value.call
+    run.refresh_from_db()
+    call.refresh_from_db()
+    assert (run.status, call.status, call.reason_code) == ("failed", "failed", "parse_error")
+    assert run.finished_at is not None and call.completed_at is not None
+    # Nothing was half loaded, and the failure is visible as a step and as the alerting check.
+    assert FinvizSnapshot.objects.count() == 0 and Company.objects.count() == 0
+    assert [(s["step_name"], s["status"]) for s in run.steps if s["status"] == "failed"] == [
+        ("load", "failed")
+    ]
+    check = DataQualityCheck.objects.get(run=run)
+    assert (check.check_name, check.status) == ("finviz_load", "fail")

@@ -43,7 +43,9 @@ class CtStudyVersion(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["nct_id", "content_hash"], name="ctstudy_nct_hash")
+            models.UniqueConstraint(
+                fields=["company", "nct_id", "observed_on"], name="ctstudy_company_nct_day"
+            )
         ]
         indexes = [
             models.Index(fields=["company", "nct_id", "-observed_on"], name="ctstudy_company_nct")

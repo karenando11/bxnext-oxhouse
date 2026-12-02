@@ -226,16 +226,24 @@ def _store(
         if previous is not None and previous.content_hash == digest:
             result.unchanged += 1
             continue
-        existing = CtStudyVersion.objects.filter(nct_id=nct_id, content_hash=digest).first()
-        if existing is not None:
-            if existing.company_id == company.pk:  # content reverted to an earlier version
-                existing.observed_on = day
-                existing.save(update_fields=["observed_on"])
-                result.versions_added += 1
-            else:  # the same study already stored for another company (one row per content)
-                result.shared_skipped += 1
+        shared = (
+            CtStudyVersion.objects.filter(nct_id=nct_id, content_hash=digest)
+            .exclude(company=company)
+            .exists()
+        )
+        if shared:  # the same study already stored for another company (one row per content)
+            result.shared_skipped += 1
             continue
-        new.append(_version(company, study, score, day, digest))
+        version = _version(company, study, score, day, digest)
+        if previous is not None and previous.observed_on == day:
+            # Seen earlier today with other content: today's row is corrected in place. A row of an
+            # earlier day is never changed, so a study that reverts to old content gets a new
+            # version and every past day still sees what it saw.
+            version.pk = previous.pk
+            version.save(force_update=True)
+            result.versions_added += 1
+            continue
+        new.append(version)
     CtStudyVersion.objects.bulk_create(new)
     result.versions_added += len(new)
 

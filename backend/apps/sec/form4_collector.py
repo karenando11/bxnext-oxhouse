@@ -41,7 +41,6 @@ from apps.sec.urls import form4_document_url
 
 logger = logging.getLogger(__name__)
 
-WINDOW_DAYS = FORM4_WINDOW_DAYS
 NOT_THE_ISSUER = "not_the_issuer"
 MAX_ACCESSIONS_IN_CHECK = 50
 
@@ -49,7 +48,6 @@ MAX_ACCESSIONS_IN_CHECK = 50
 @dataclass
 class Form4Result:
     run: PipelineRun
-    offered: int = 0
     too_old: int = 0
     already_stored: int = 0
     stored: int = 0
@@ -216,7 +214,7 @@ def collect_form4(
         trigger=trigger,
         started_at=_now(),
     )
-    result = Form4Result(run, offered=len(entries))
+    result = Form4Result(run)
     steps = StepRecorder(run)
     tick = time.time()
     try:
@@ -226,7 +224,7 @@ def collect_form4(
         _finish(run, result, failed=True, message=str(exc))
         return result
 
-    cutoff = as_of_date - timedelta(days=WINDOW_DAYS)
+    cutoff = as_of_date - timedelta(days=FORM4_WINDOW_DAYS)
     in_window = [e for e in entries if e.filed_at >= cutoff]
     result.too_old = len(entries) - len(in_window)
     stored = set(

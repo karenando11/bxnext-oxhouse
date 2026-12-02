@@ -315,6 +315,51 @@ def test_insider_amendment_replaces_the_original() -> None:
 
 
 @pytest.mark.django_db
+def test_insider_on_a_date_before_the_amendment_still_counts_the_original() -> None:
+    co = f.company()
+    fetched(co, DAY - timedelta(days=40))
+    fetched(co)
+    trade(co, "S", 1000, 10, owner="0000000001", role="officer", accession="0000000001-26-000300",
+          filed=DAY - timedelta(days=20))  # fmt: skip
+    amendment = f.form4_filing(
+        co, form="4/A", filed_at=DAY - timedelta(days=5), amends_accession="0000000001-26-000300"
+    )
+    f.form4_transaction(
+        amendment, transaction_code="S", shares=Decimal(400), price_per_share=Decimal(10),
+        reporting_owner_cik="0000000001", is_officer=True,
+    )  # fmt: skip
+    between = DAY - timedelta(days=10)  # after the original, before the amendment
+    assert insider(between)[co.pk]["filings_count"] == 1
+    assert insider(between)[co.pk]["open_market_sales_count"] == 1
+    assert insider(DAY)[co.pk]["filings_count"] == 1  # only the amendment now
+    assert insider(DAY - timedelta(days=30))[co.pk]["filings_count"] == 0  # before both
+
+
+@pytest.mark.django_db
+def test_insider_ignores_fetches_made_after_the_date_asked_for() -> None:
+    co = f.company()
+    fetched(co, DAY)
+    earlier = insider(DAY - timedelta(days=3))[co.pk]
+    assert earlier["status"] == "unavailable"  # nothing had been fetched yet on that date
+    assert earlier["filings_count"] is None
+
+
+@pytest.mark.django_db
+def test_insider_age_uses_the_us_eastern_date_of_the_fetch() -> None:
+    from datetime import UTC, datetime
+
+    co = f.company()
+    # 23:30 on DAY in New York is 03:30 UTC on the next day.
+    f.source_call(
+        feed="sec_submissions",
+        scope_key=co.cik,
+        completed_at=datetime(2026, 10, 13, 3, 30, tzinfo=UTC),
+    )
+    row = insider(DAY)[co.pk]
+    assert row["age_days"] == 0 and row["is_stale"] is False
+
+
+@pytest.mark.django_db
 def test_insider_failed_amendment_does_not_hide_the_original() -> None:
     co = f.company()
     fetched(co)

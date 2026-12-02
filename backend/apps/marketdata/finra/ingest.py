@@ -57,7 +57,6 @@ class DateOutcome:
     day: date
     status: str  # loaded, unchanged, no_file_for_date, failed
     rows: int = 0
-    matched: int = 0
     reason_code: str | None = None
 
 
@@ -311,7 +310,7 @@ def _process_date(
                 {"malformed": parsed.malformed},
             )
         _close(call, SourceCall.Status.OK)
-    return DateOutcome(day, "loaded", rows=stored, matched=len(seen))
+    return DateOutcome(day, "loaded", rows=stored)
 
 
 def collect_short_volume(

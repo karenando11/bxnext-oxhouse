@@ -84,7 +84,6 @@ class Fact:
     value: Decimal
     form: str
     filed_at: date
-    accession: str = ""
 
     @property
     def days(self) -> int | None:

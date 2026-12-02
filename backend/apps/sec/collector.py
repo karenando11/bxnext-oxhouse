@@ -371,7 +371,7 @@ def _process_company(
 
 
 def _fail_stage(
-    run: PipelineRun, call: SourceCall, steps: StepRecorder, reason: str, message: str
+    run: PipelineRun, call: SourceCall, reason: str, message: str
 ) -> SecCollectionFailed:
     DataQualityCheck.objects.create(
         run=run,
@@ -422,12 +422,12 @@ def collect_sec(
         call = _open_call(run, SourceCall.Feed.SEC_TICKERS, str(as_of_date))
         _close_call(call, SourceCall.Status.FAILED, reason="fetch_error", error=str(exc))
         steps.record("ticker_map", tick, "failed", error=str(exc))
-        raise _fail_stage(run, call, steps, "fetch_error", str(exc)) from exc
+        raise _fail_stage(run, call, "fetch_error", str(exc)) from exc
     try:
         ticker_map = _load_ticker_map(run, as_of_date, client, storage)
     except SecCollectionFailed as exc:
         steps.record("ticker_map", tick, "failed", error=str(exc))
-        raise _fail_stage(run, exc.call, steps, exc.reason_code, str(exc)) from exc
+        raise _fail_stage(run, exc.call, exc.reason_code, str(exc)) from exc
     steps.record("ticker_map", tick, rows_out=len(ticker_map))
 
     open_tickers = TickerHistory.objects.select_related("company").filter(

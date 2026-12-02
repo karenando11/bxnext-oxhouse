@@ -6,6 +6,7 @@ themselves are tested in ``test_read_views``; here they are checked on data the 
 
 from __future__ import annotations
 
+import http.client
 import socket
 from datetime import date, timedelta
 from pathlib import Path
@@ -163,6 +164,8 @@ def test_transient_failures_are_retried_then_reported() -> None:
     with pytest.raises(FinraDownloadError) as caught:
         download(FRI, transport=fake, sleep=no_sleep)
     assert caught.value.reason_code == "timeout"
+    fake = FakeFinra({FRI: [http.client.IncompleteRead(b"x"), (200, b"ok")]})
+    assert download(FRI, transport=fake, sleep=no_sleep).attempts == 2  # a cut-short reply
     with pytest.raises(FinraDownloadError) as caught:
         download(FRI, transport=FakeFinra({FRI: (400, b"")}), sleep=no_sleep)
     assert (caught.value.reason_code, caught.value.attempts) == ("http_4xx", 1)

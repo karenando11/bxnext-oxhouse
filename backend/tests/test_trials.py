@@ -269,16 +269,39 @@ def test_unchanged_content_writes_nothing_and_a_change_writes_one_row() -> None:
 
 
 @pytest.mark.django_db
-def test_content_that_reverts_reuses_the_old_row() -> None:
+def test_content_that_reverts_gets_a_new_version_and_history_is_kept() -> None:
+    from apps.trials.display import latest_studies
+
+    make_company()
+    a = Fake({"Apellis Pharmaceuticals": [page([study_json()])]})
+    b = Fake({"Apellis Pharmaceuticals": [page([study_json(status="TERMINATED")])]})
+    day1, day2, day3 = DAY, date(2026, 10, 13), date(2026, 10, 14)
+    collect_trials(day1, client=client(a))
+    collect_trials(day2, client=client(b))
+    third = collect_trials(day3, client=client(a))
+    assert third.versions_added == 1
+    versions = CtStudyVersion.objects.order_by("observed_on")
+    assert [(v.observed_on, v.status) for v in versions] == [
+        (day1, "RECRUITING"),
+        (day2, "TERMINATED"),
+        (day3, "RECRUITING"),
+    ]
+    company = versions[0].company_id
+    # What each past day saw does not change: day 1 still has its study, as it was.
+    assert [s.status for s in latest_studies(company, day1)] == ["RECRUITING"]
+    assert [s.status for s in latest_studies(company, day2)] == ["TERMINATED"]
+    assert [s.status for s in latest_studies(company, day3)] == ["RECRUITING"]
+
+
+@pytest.mark.django_db
+def test_a_second_run_on_the_same_day_with_new_content_corrects_that_days_row() -> None:
     make_company()
     a = Fake({"Apellis Pharmaceuticals": [page([study_json()])]})
     b = Fake({"Apellis Pharmaceuticals": [page([study_json(status="TERMINATED")])]})
     collect_trials(DAY, client=client(a))
-    collect_trials(date(2026, 10, 13), client=client(b))
-    collect_trials(date(2026, 10, 14), client=client(a))
-    assert CtStudyVersion.objects.count() == 2
-    latest = CtStudyVersion.objects.order_by("-observed_on").first()
-    assert latest is not None and latest.status == "RECRUITING"
+    collect_trials(DAY, client=client(b))
+    assert CtStudyVersion.objects.count() == 1
+    assert CtStudyVersion.objects.get().status == "TERMINATED"
 
 
 @pytest.mark.django_db

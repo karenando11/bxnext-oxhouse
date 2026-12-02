@@ -14,11 +14,11 @@ from __future__ import annotations
 import logging
 import os
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+
+from apps.platform.http import BACKOFF_SECONDS, CONNECTION_ERRORS, urllib_transport
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +28,6 @@ DEFAULT_VIEW = 151
 DEFAULT_FILTER = "sec_healthcare"
 DEFAULT_ATTEMPTS = 3
 DEFAULT_TIMEOUT_SECONDS = 60.0
-BACKOFF_SECONDS = (1.0, 2.0, 4.0)
-USER_AGENT = "oxhouse-research/0.1"
 
 # A transport gets (url, timeout) and returns (status, body). It raises TimeoutError or OSError on
 # a connection problem.
@@ -69,17 +67,12 @@ class FinvizRequest:
         """The URL without the token, safe to store and log."""
         return f"{self.base_url}?{urllib.parse.urlencode(self.query(), safe=',_')}"
 
-    def scope(self) -> str:
-        """What was asked for, recorded on the source call (without the token)."""
-        return f"view={self.view};f={self.sector_filter};c={self.columns}"
-
 
 @dataclass(frozen=True)
 class Download:
     content: bytes
     http_status: int
     attempts: int
-    public_url: str
 
 
 def read_token(environ: dict[str, str] | None = None) -> str:
@@ -87,15 +80,6 @@ def read_token(environ: dict[str, str] | None = None) -> str:
     if not token:
         raise FinvizTokenMissing(f"The environment variable {TOKEN_ENV_VAR} is not set.")
     return token
-
-
-def urllib_transport(url: str, timeout: float) -> tuple[int, bytes]:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-            return response.status, response.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, b""
 
 
 def _scrub(text: str, token: str) -> str:
@@ -121,12 +105,12 @@ def download(
         except TimeoutError as exc:
             last_reason, last_status = "timeout", None
             last_message = _scrub(f"timed out: {exc}", secret)
-        except OSError as exc:
+        except CONNECTION_ERRORS as exc:
             last_reason, last_status = "fetch_error", None
             last_message = _scrub(f"connection problem: {type(exc).__name__}", secret)
         else:
             if status == 200:
-                return Download(body, status, attempt, request.public_url())
+                return Download(body, status, attempt)
             last_status = status
             last_message = f"HTTP {status}"
             if status == 429:

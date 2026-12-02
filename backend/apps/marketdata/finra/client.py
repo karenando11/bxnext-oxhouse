@@ -10,19 +10,17 @@ from __future__ import annotations
 
 import logging
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
+
+from apps.platform.http import BACKOFF_SECONDS, CONNECTION_ERRORS, urllib_transport
 
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://cdn.finra.org/equity/regsho/daily"
 DEFAULT_ATTEMPTS = 3
 DEFAULT_TIMEOUT_SECONDS = 60.0
-BACKOFF_SECONDS = (1.0, 2.0, 4.0)
-USER_AGENT = "oxhouse-research/0.1"
 NO_FILE_STATUSES = (403, 404)
 
 # A transport gets (url, timeout) and returns (status, body). It raises TimeoutError or OSError on
@@ -53,20 +51,10 @@ class FinraDownload:
     content: bytes
     http_status: int
     attempts: int
-    url: str
 
 
 def file_url(day: date) -> str:
     return f"{BASE_URL}/CNMSshvol{day:%Y%m%d}.txt"
-
-
-def urllib_transport(url: str, timeout: float) -> tuple[int, bytes]:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-            return response.status, response.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, b""
 
 
 def download(
@@ -85,12 +73,12 @@ def download(
             status, body = transport(url, timeout)
         except TimeoutError as exc:
             reason, status, message = "timeout", None, f"timed out: {exc}"
-        except OSError as exc:
+        except CONNECTION_ERRORS as exc:
             reason, status = "fetch_error", None
             message = f"connection problem: {type(exc).__name__}"
         else:
             if status == 200:
-                return FinraDownload(body, status, attempt, url)
+                return FinraDownload(body, status, attempt)
             if status in NO_FILE_STATUSES:
                 raise FinraNoFile(status)
             message = f"HTTP {status}"

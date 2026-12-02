@@ -15,10 +15,10 @@ import logging
 import os
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+
+from apps.platform.http import BACKOFF_SECONDS, CONNECTION_ERRORS, fetch
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,6 @@ USER_AGENT_ENV_VAR = "SEC_USER_AGENT"
 MIN_INTERVAL_SECONDS = 0.110
 DEFAULT_ATTEMPTS = 3
 DEFAULT_TIMEOUT_SECONDS = 60.0
-BACKOFF_SECONDS = (1.0, 2.0, 4.0)
 
 # A transport gets (url, headers, timeout) and returns (status, body). It raises TimeoutError or
 # OSError on a connection problem.
@@ -94,12 +93,7 @@ def read_user_agent(environ: dict[str, str] | None = None) -> str:
 
 
 def urllib_transport(url: str, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:
-    request = urllib.request.Request(url, headers=headers)  # noqa: S310
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-            return response.status, response.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, b""
+    return fetch(url, headers, timeout)
 
 
 class SecClient:
@@ -130,7 +124,7 @@ class SecClient:
                 status, body = self.transport(url, headers, self.timeout)
             except TimeoutError as exc:
                 reason, status, message = "timeout", None, f"timed out: {exc}"
-            except OSError as exc:
+            except CONNECTION_ERRORS as exc:
                 reason, status = "fetch_error", None
                 message = f"connection problem: {type(exc).__name__}"
             else:

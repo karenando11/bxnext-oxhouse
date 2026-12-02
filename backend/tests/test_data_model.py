@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+from datetime import date
 from typing import Any
 
 import pytest
@@ -152,9 +153,12 @@ def test_sec_filing_accession_is_unique() -> None:
 
 
 @pytest.mark.django_db
-def test_ct_study_is_unique_per_nct_and_content() -> None:
+def test_ct_study_has_one_version_per_company_study_and_day() -> None:
     co = f.company()
-    _duplicate_is_rejected(lambda: f.ct_study(co, nct_id="NCT00000001", content_hash="h"))
+    _duplicate_is_rejected(lambda: f.ct_study(co, nct_id="NCT00000001"))
+    # The same content may come back on a later day (a study that reverts).
+    f.ct_study(co, nct_id="NCT00000001", content_hash="h", observed_on=date(2026, 10, 20))
+    f.ct_study(co, nct_id="NCT00000001", content_hash="h", observed_on=date(2026, 10, 21))
 
 
 @pytest.mark.django_db

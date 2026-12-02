@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import logging
 import socket
 from typing import Any
@@ -71,11 +72,24 @@ def test_columns_are_left_out_when_not_set() -> None:
     assert "c=" not in transport.urls[0]
 
 
-def test_the_public_url_and_scope_never_contain_the_token() -> None:
+def test_the_public_url_never_contains_the_token() -> None:
     request = FinvizRequest(columns="1,2,6")
     assert TOKEN not in request.public_url()
     assert "auth" not in request.public_url()
-    assert request.scope() == "view=151;f=sec_healthcare;c=1,2,6"
+
+
+def test_a_reply_cut_short_is_retried_like_any_connection_problem() -> None:
+    # IncompleteRead and BadStatusLine are HTTPExceptions, not OSErrors.
+    transport = FakeTransport(
+        http.client.IncompleteRead(b"par", 100), http.client.BadStatusLine("junk"), (200, CSV)
+    )
+    got, _ = run(transport)
+    assert (got.content, got.attempts) == (CSV, 3)
+    transport = FakeTransport(*[http.client.IncompleteRead(b"x")] * 3)
+    with pytest.raises(FinvizDownloadError) as raised:
+        run(transport)
+    assert raised.value.reason_code == "fetch_error"
+    assert TOKEN not in str(raised.value)
 
 
 @pytest.mark.parametrize(

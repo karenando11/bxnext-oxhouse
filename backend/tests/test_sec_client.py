@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import socket
 from pathlib import Path
 from typing import Any
@@ -186,6 +187,11 @@ def test_three_attempts_then_the_failure_carries_a_reason(status: int, reason: s
         status,
     )
     assert len(transport.times) == 3
+
+
+def test_a_reply_cut_short_is_retried() -> None:
+    client, _ = make(Clock(), http.client.IncompleteRead(b"par"), (200, b"{}"))
+    assert client.get(URLS["facts"]).attempts == 2
 
 
 def test_a_timeout_and_a_connection_error_are_retried() -> None:

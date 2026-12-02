@@ -42,12 +42,12 @@ from apps.marketdata.storage import RawStorage, get_raw_storage, sha256_hex
 from apps.platform.bulk import BATCH_SIZE, upsert
 from apps.platform.models import DataQualityCheck, PipelineRun, SourceCall
 from apps.platform.settings_store import get_setting
+from apps.platform.steps import StepRecorder
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_ROW_COUNT_ALERT_PCT = 20.0
 TEXT_FIELDS = ("company_name_raw", "sector_raw", "industry_raw", "earnings_date_text")
-SNAPSHOT_FIELDS = (*NUMERIC_FIELDS, *TEXT_FIELDS)
 QUALITY_FIELDS = tuple(f for f in FIELDS if f not in {"ticker", "sector_raw"})
 
 
@@ -95,44 +95,11 @@ def scope_key(day: date, request: FinvizRequest, source: str = "") -> str:
 
 def _universe(key: str) -> str:
     """The view and filter part of a scope key."""
-    return "|".join(part for part in key.split("|")[1:3])
-
-
-class _Steps:
-    """Collects the per-step records stored on ``PipelineRun.steps``."""
-
-    def __init__(self, run: PipelineRun) -> None:
-        self.run = run
-        self.items: list[dict[str, Any]] = []
-
-    def record(
-        self,
-        name: str,
-        started: float,
-        status: str = "ok",
-        rows_in: int | None = None,
-        rows_out: int | None = None,
-        error: str = "",
-    ) -> None:
-        now = datetime.now(UTC)
-        self.items.append(
-            {
-                "step_name": name,
-                "started_at": datetime.fromtimestamp(started, UTC).isoformat(),
-                "finished_at": now.isoformat(),
-                "status": status,
-                "rows_in": rows_in,
-                "rows_out": rows_out,
-                "error_text": error,
-            }
-        )
-        self.run.steps = self.items
-        self.run.save(update_fields=["steps"])
+    return "|".join(key.split("|")[1:3])
 
 
 def _fail(
     run: PipelineRun,
-    steps: _Steps,
     call: SourceCall,
     check_name: str,
     reason: str,
@@ -186,7 +153,7 @@ def ingest_finviz(
         trigger=trigger,
         started_at=started_at,
     )
-    steps = _Steps(run)
+    steps = StepRecorder(run)
     call = SourceCall.objects.create(
         run=run,
         feed=SourceCall.Feed.FINVIZ,
@@ -203,12 +170,11 @@ def ingest_finviz(
             got: Download = download(request, token=token, transport=transport, sleep=sleep)
         except FinvizTokenMissing as exc:
             steps.record("download", tick, "failed", error=str(exc))
-            raise _fail(run, steps, call, "finviz_download", "fetch_error", str(exc), 0) from exc
+            raise _fail(run, call, "finviz_download", "fetch_error", str(exc), 0) from exc
         except FinvizDownloadError as exc:
             steps.record("download", tick, "failed", error=str(exc))
             raise _fail(
                 run,
-                steps,
                 call,
                 "finviz_download",
                 exc.reason_code,
@@ -252,24 +218,32 @@ def ingest_finviz(
             raise ExportFormatError("The export has a header but no companies.")
     except ExportFormatError as exc:
         steps.record("parse", tick, "failed", error=str(exc))
-        raise _fail(run, steps, call, "finviz_format", "parse_error", str(exc), attempts) from exc
+        raise _fail(run, call, "finviz_format", "parse_error", str(exc), attempts) from exc
     steps.record("parse", tick, rows_in=len(content), rows_out=parsed.row_count)
 
     # 5. Load and check, in one transaction
     tick = time.time()
-    with transaction.atomic():
-        result = IngestResult(run, call, rows=parsed.row_count)
-        _load(parsed, as_of_date, call, result)
-        steps.record("load", tick, rows_in=parsed.row_count, rows_out=parsed.row_count)
-        tick = time.time()
-        _run_checks(parsed, as_of_date, request, call, result)
-        steps.record("quality_checks", tick, rows_out=len(result.checks))
-        call.status, call.completed_at = SourceCall.Status.OK, datetime.now(UTC)
-        call.save()
-        failed = bool(result.failed_checks)
-        run.status = PipelineRun.Status.PARTIAL if failed else PipelineRun.Status.OK
-        run.finished_at = datetime.now(UTC)
-        run.save(update_fields=["status", "finished_at"])
+    try:
+        with transaction.atomic():
+            result = IngestResult(run, call, rows=parsed.row_count)
+            _load(parsed, as_of_date, call, result)
+            steps.record("load", tick, rows_in=parsed.row_count, rows_out=parsed.row_count)
+            tick = time.time()
+            _run_checks(parsed, as_of_date, call, result)
+            steps.record("quality_checks", tick, rows_out=len(result.checks))
+            call.status, call.completed_at = SourceCall.Status.OK, datetime.now(UTC)
+            call.save()
+            failed = bool(result.failed_checks)
+            run.status = PipelineRun.Status.PARTIAL if failed else PipelineRun.Status.OK
+            run.finished_at = datetime.now(UTC)
+            run.save(update_fields=["status", "finished_at"])
+    except Exception as exc:
+        # The transaction rolled back every row and every step record it held. Record the failure
+        # outside it, so the run and the call do not stay "running" and "partial" with no alert.
+        logger.exception("Finviz load failed")
+        message = f"{type(exc).__name__}: {exc}"[:500]
+        steps.record("load", tick, "failed", rows_in=parsed.row_count, error=message)
+        raise _fail(run, call, "finviz_load", "parse_error", message, attempts) from exc
     for check in result.failed_checks:
         logger.error("Finviz data-quality check failed: %s %s", check.check_name, check.scope)
     return result
@@ -383,9 +357,7 @@ def _is_blank(value: Any) -> bool:
     return value is None or value == ""
 
 
-def _run_checks(
-    parsed: ParsedExport, day: date, request: FinvizRequest, call: SourceCall, result: IngestResult
-) -> None:
+def _run_checks(parsed: ParsedExport, day: date, call: SourceCall, result: IngestResult) -> None:
     ok, warn, fail = (
         DataQualityCheck.Status.PASS,
         DataQualityCheck.Status.WARN,

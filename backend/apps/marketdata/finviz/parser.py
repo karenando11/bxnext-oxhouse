@@ -30,6 +30,7 @@ from apps.marketdata.finviz.columns import (
     MILLIONS,
     NUMBER,
     PERCENT,
+    REQUIRED_FIELDS,
     THOUSANDS,
     Column,
     header_lookup,
@@ -59,7 +60,7 @@ def parse_number(raw: str | None, unit: str = "plain") -> float | None:
     if text.endswith("%"):
         text = text[:-1].strip()
     scale = 1.0
-    if text and text[-1].upper() in _SUFFIX and not text[-1].isdigit():
+    if text and text[-1].upper() in _SUFFIX:
         scale = _SUFFIX[text[-1].upper()] / _BASE.get(unit, 1.0)
         text = text[:-1].strip()
     try:
@@ -153,7 +154,7 @@ def parse_export(content: bytes | str) -> ParsedExport:
         if normalise_header(headers[p]) not in lookup
     ]
 
-    missing_required = tuple(c.field for c in COLUMNS if c.required and c.field not in mapped)
+    missing_required = tuple(f for f in REQUIRED_FIELDS if f not in mapped)
     if missing_required:
         raise ExportFormatError(
             "Required column(s) missing from the export: " + ", ".join(missing_required),

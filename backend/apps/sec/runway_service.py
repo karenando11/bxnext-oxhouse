@@ -102,13 +102,10 @@ def _facts_by_company(company_ids: list[int], day: date) -> dict[int, list[Fact]
         "value",
         "form",
         "filed_at",
-        "accession",
     )
     facts: dict[int, list[Fact]] = defaultdict(list)
-    for id_, company_id, taxonomy, tag, start, end, value, form, filed, accession in rows:
-        facts[company_id].append(
-            Fact(id_, taxonomy, tag, start, end, value, form, filed, accession)
-        )
+    for id_, company_id, taxonomy, tag, start, end, value, form, filed in rows:
+        facts[company_id].append(Fact(id_, taxonomy, tag, start, end, value, form, filed))
     return facts
 
 
