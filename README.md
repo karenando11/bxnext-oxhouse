@@ -105,6 +105,21 @@ The development database then holds the golden day as fixture data (`/healthz` r
 To start again from nothing: `docker compose down -v`, then `make docker-up`. Loading and migrating
 are repeatable, so this is cheap.
 
+### Running the Docker app against Neon
+
+The base compose file always uses the local database container. To use a Neon database instead,
+copy `.env.neon.example` to `.env.neon` (git-ignored) and fill in the pooled and direct URLs of a
+Neon branch, using a role that can write. Then add the override file to every `docker compose` command:
+
+```bash
+docker compose --env-file .env.neon -f docker-compose.yml -f docker-compose.neon.yml up -d --build --no-deps backend
+docker compose --env-file .env.neon -f docker-compose.yml -f docker-compose.neon.yml exec backend python manage.py migrate
+```
+
+`--no-deps` keeps the local `db` container from starting. The `make docker-*` targets do not use the
+override and keep using the local database. `make docker-test` stays on the local database, which the
+test suite requires. `load_golden` needs `--allow-remote` against Neon.
+
 ### Running the tests
 
 ```bash

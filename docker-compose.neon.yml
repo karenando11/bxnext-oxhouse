@@ -1,0 +1,25 @@
+# Run the app against a Neon database instead of the local one. Use it together with the main file:
+#
+#   docker compose --env-file .env.neon -f docker-compose.yml -f docker-compose.neon.yml \
+#       up -d --build --no-deps backend
+#
+# Migrations and other commands, in the same way:
+#
+#   docker compose --env-file .env.neon -f docker-compose.yml -f docker-compose.neon.yml \
+#       exec backend python manage.py migrate
+#
+# --no-deps keeps Compose from starting the local `db` container. The URLs come from `.env.neon`
+# (copy `.env.neon.example`; the real file is git-ignored). Use a Neon branch, not the main
+# database, and a role that can write.
+#
+# The test suite refuses a remote database, so run the tests with the plain
+# `make docker-test`, which keeps using the local database container.
+services:
+  backend:
+    environment:
+      # The app serves requests on the pooled address. manage.py commands (migrate, run_batch,
+      # load_golden) use the direct address, because the batch's lock needs a real session.
+      DATABASE_URL: ${NEON_DATABASE_URL:?set NEON_DATABASE_URL in .env.neon}
+      DATABASE_DIRECT_URL: ${NEON_DATABASE_DIRECT_URL:?set NEON_DATABASE_DIRECT_URL in .env.neon}
+      # The db container is not the database any more, so loaders and tests must not treat it as one.
+      OXHOUSE_LOCAL_DB_HOSTS: ""
