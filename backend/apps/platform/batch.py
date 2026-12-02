@@ -266,13 +266,20 @@ class _Batch:
         self.finviz: IngestResult | None = None
         self.finviz_failed = False
         self.scoring_blocked = ""
-        self.partial = False
+        # A resumed run does not repeat a finished Finviz step, so it takes the flag from it.
+        self.partial = any(
+            s["step_name"] == "finviz"
+            and s["status"] == OK
+            and (s.get("detail") or {}).get("failed_checks")
+            for s in run.steps
+        )
         self.scored = False
+        self.crashed = False
 
     # -- running one step
-    def step(self, name: str, work: Callable[[], Outcome]) -> Outcome | None:
+    def step(self, name: str, work: Callable[[], Outcome]) -> None:
         if name in self.done:
-            return None
+            return
         self.current = name
         started = time.time()
         try:
@@ -292,7 +299,6 @@ class _Batch:
         if outcome.status == FAILED:
             self.failed_steps.append(name)
         self.current = ""
-        return outcome
 
     def skip(self, name: str, why: str) -> None:
         if name not in self.done:
@@ -319,6 +325,14 @@ class _Batch:
             return Outcome(
                 FAILED, error=f"{exc.reason_code}: {exc}"[:500], detail={"run_id": exc.run.pk}
             )
+        except Exception as exc:  # anything else stops scoring too: there is no snapshot to score
+            logger.exception("Finviz ingestion failed unexpectedly")
+            self.finviz_failed = True
+            message = f"{type(exc).__name__}: {exc}"[:500]
+            self.alerts.send(
+                "finviz_failed", f"Finviz ingestion failed for {self.market_day}", message
+            )
+            return Outcome(FAILED, error=message)
         self.finviz = result
         blocking = [
             f"{c.check_name} {c.scope}".strip()
@@ -641,12 +655,22 @@ def _run_locked(
         watch.start()
     try:
         _run_steps(batch, new_day)
+    except Exception as exc:  # a crash must never leave the run "running" with no alert
+        logger.exception("The batch stopped on an unexpected error")
+        batch.crashed = True
+        batch.steps.record(
+            batch.current or "batch",
+            time.time(),
+            FAILED,
+            error=f"{type(exc).__name__}: {exc}"[:500],
+        )
     finally:
         if watch is not None:
             watch.stop()
 
     failed_hard = (
-        batch.finviz_failed
+        batch.crashed
+        or batch.finviz_failed
         or bool(batch.scoring_blocked)
         or any(name in batch.failed_steps for name in ("score", "screen", "read_model"))
     )

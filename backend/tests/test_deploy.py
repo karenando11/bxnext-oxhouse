@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from apps.platform.alerts import RecordingAlerts
 from apps.platform.disk import DiskReading, check_disk
 from apps.platform.models import AlertState
+from tests.doubles import RecordingAlerts
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 ROOT = DEPLOY.parent

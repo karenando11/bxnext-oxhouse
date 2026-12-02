@@ -32,19 +32,6 @@ class LogAlerts:
         logger.error("ALERT [%s] %s: %s", kind, subject, body)
 
 
-class RecordingAlerts:
-    """Keeps every alert in memory (tests, and a batch run that only reports at the end)."""
-
-    def __init__(self) -> None:
-        self.sent: list[tuple[str, str, str]] = []
-
-    def send(self, kind: str, subject: str, body: str) -> None:
-        self.sent.append((kind, subject, body))
-
-    def kinds(self) -> list[str]:
-        return [kind for kind, _, _ in self.sent]
-
-
 class EmailAlerts:
     """One email per alert to the configured recipients (``ALERT_EMAIL_TO``)."""
 

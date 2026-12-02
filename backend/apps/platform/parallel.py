@@ -94,7 +94,6 @@ class Spec:
     tol: float
     ours: Callable[[CompanyPage], Any]
     group: str  # runway, catalyst, trials, earnings, market or scores
-    page_field: str = ""
 
 
 def _attr(name: str) -> Callable[[CompanyPage], Any]:
@@ -238,12 +237,7 @@ def classify(
         if not others and "milestone_proximity" in differing:
             milestone_spec = next(x for x in SCORE_SPECS if x.name == "milestone_proximity")
             return classify(milestone_spec, row, old_row, known, differing)
-    if spec.group == "runway":
-        old_day = str(old_row.get("runway_as_of") or "")[:10]
-        ours = row.runway_calc_date.isoformat() if row.runway_calc_date else ""
-        if old_day and ours and old_day != ours:
-            return TIMING
-    if spec.name == "cash_health":
+    if spec.group == "runway" or spec.name == "cash_health":
         old_day = str(old_row.get("runway_as_of") or "")[:10]
         ours = row.runway_calc_date.isoformat() if row.runway_calc_date else ""
         if old_day and ours and old_day != ours:

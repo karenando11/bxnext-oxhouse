@@ -26,7 +26,7 @@ echo "uploaded $FILE ($(wc -c < "$TMP/$FILE") bytes)"
 # Remove dumps older than the retention period. (A bucket lifecycle rule does the same; this is
 # the second line of defence.)
 CUTOFF="$(date -u -d "-${KEEP_DAYS} days" +%Y%m%d 2>/dev/null || date -u -v-"${KEEP_DAYS}"d +%Y%m%d)"
-"${S3[@]}" ls "${BACKUP_S3_URI%/}/" | awk '{print $4}' | while read -r name; do
+{ "${S3[@]}" ls "${BACKUP_S3_URI%/}/" || true; } | awk '{print $4}' | while read -r name; do
   day="${name#oxhouse-}"; day="${day%%T*}"
   case "$day" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) continue ;; esac
   if [ "$day" -lt "$CUTOFF" ]; then

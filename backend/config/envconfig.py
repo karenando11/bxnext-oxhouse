@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 REQUIRED_VARIABLES: tuple[str, ...] = ("DJANGO_SECRET_KEY", "DATABASE_URL")
 
 DEFAULT_ALLOWED_HOSTS = "localhost,127.0.0.1"
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1")
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off", ""}
 
@@ -123,6 +124,9 @@ def read_config(env: Mapping[str, str], *, management_command: str | None = None
     debug = parse_bool("DJANGO_DEBUG", env.get("DJANGO_DEBUG", "false"))
     hosts_raw = env.get("DJANGO_ALLOWED_HOSTS", DEFAULT_ALLOWED_HOSTS)
     allowed_hosts = [host.strip() for host in hosts_raw.split(",") if host.strip()]
+    # The container health check connects to localhost, so loopback is always accepted. It is not
+    # reachable from outside: the reverse proxy forwards only requests for the real domain.
+    allowed_hosts += [h for h in LOOPBACK_HOSTS if h not in allowed_hosts]
     return Config(
         secret_key=secret_key,
         debug=debug,

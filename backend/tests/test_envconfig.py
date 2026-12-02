@@ -42,7 +42,7 @@ def test_optional_variables_are_parsed() -> None:
     env = {**VALID_ENV, "DJANGO_DEBUG": "TRUE", "DJANGO_ALLOWED_HOSTS": " a.example , b.example ,"}
     config = read_config(env)
     assert config.debug is True
-    assert config.allowed_hosts == ["a.example", "b.example"]
+    assert config.allowed_hosts == ["a.example", "b.example", "localhost", "127.0.0.1"]
 
 
 def test_database_url_is_decoded() -> None:
@@ -143,3 +143,12 @@ def test_a_bad_direct_url_fails_only_when_it_is_used() -> None:
     assert read_config(env).database["NAME"] == "oxhouse"
     with pytest.raises(ConfigError, match="DATABASE_DIRECT_URL"):
         read_config(env, management_command="migrate")
+
+
+def test_loopback_hosts_are_always_allowed_for_the_container_health_check() -> None:
+    env = {**VALID_ENV, "DJANGO_ALLOWED_HOSTS": "research.example.com"}
+    assert read_config(env).allowed_hosts == ["research.example.com", "localhost", "127.0.0.1"]
+    blank = {**VALID_ENV, "DJANGO_ALLOWED_HOSTS": ""}
+    assert read_config(blank).allowed_hosts == ["localhost", "127.0.0.1"]
+    already = {**VALID_ENV, "DJANGO_ALLOWED_HOSTS": "localhost,a.example"}
+    assert read_config(already).allowed_hosts == ["localhost", "a.example", "127.0.0.1"]

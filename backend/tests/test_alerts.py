@@ -11,9 +11,10 @@ from django.core import mail
 from django.test import Client
 
 from apps.platform.alert_rules import evaluate_alerts
-from apps.platform.alerts import AlertSink, DedupAlerts, EmailAlerts, RecordingAlerts
+from apps.platform.alerts import AlertSink, DedupAlerts, EmailAlerts
 from apps.platform.models import AlertState, DataQualityCheck, PipelineRun, SourceCall
 from tests import factories as f
+from tests.doubles import RecordingAlerts
 
 DAY = date(2026, 10, 14)  # a Wednesday
 NOW = datetime(2026, 10, 14, 10, 0, tzinfo=UTC)

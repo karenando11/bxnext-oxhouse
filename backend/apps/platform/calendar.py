@@ -41,7 +41,8 @@ def _easter(year: int) -> date:
     return date(year, month, day + 1)
 
 
-def _observed(day: date) -> date | None:
+def _observed(day: date) -> date:
+    """The weekday a fixed-date holiday is observed: Saturday moves to Friday, Sunday to Monday."""
     if day.weekday() == 5:
         return day - timedelta(days=1)
     if day.weekday() == 6:
@@ -60,11 +61,11 @@ def nyse_holidays(year: int) -> set[date]:
     }
     new_year = date(year, 1, 1)
     if new_year.weekday() != 5:  # a Saturday New Year's Day closes nothing
-        holidays.add(_observed(new_year) or new_year)
+        holidays.add(_observed(new_year))
     if year >= 2022:
-        holidays.add(_observed(date(year, 6, 19)) or date(year, 6, 19))
+        holidays.add(_observed(date(year, 6, 19)))
     for fixed in (date(year, 7, 4), date(year, 12, 25)):
-        holidays.add(_observed(fixed) or fixed)
+        holidays.add(_observed(fixed))
     return holidays
 
 

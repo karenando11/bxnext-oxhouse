@@ -15,7 +15,6 @@ from django.db import connection
 from apps.companies.models import TickerHistory
 from apps.marketdata.models import FinvizSnapshot
 from apps.platform import batch as batch_module
-from apps.platform.alerts import RecordingAlerts
 from apps.platform.batch import LOCK_KEY, Sources, run_batch, scheduled_start
 from apps.platform.models import PipelineRun
 from apps.scoring.models import ScoreResult, ScoreRun
@@ -24,6 +23,7 @@ from apps.sec.client import SecClient, SecLimiter
 from apps.sec.urls import TICKERS_URL
 from apps.web.models import CompanyPage
 from tests import factories as f
+from tests.doubles import RecordingAlerts
 from tests.finra_samples import FakeFinra
 from tests.finviz_samples import export_csv, universe
 from tests.sec_samples import submissions_json
@@ -445,3 +445,67 @@ def test_backfilling_an_earlier_day_leaves_the_newer_page_up() -> None:
     step = next(s for s in earlier.run.steps if s["step_name"] == "read_model")  # type: ignore[union-attr]
     assert step["status"] == "ok" and step["detail"]["serves_new_run"] is False
     assert list(CompanyPage.objects.values_list("score_run_id", flat=True).distinct()) == served
+
+
+# --- failures that used to leave a run half recorded ----------------------------------------
+
+
+@pytest.mark.django_db
+def test_an_unexpected_error_in_the_finviz_step_fails_the_run_and_alerts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(batch_module, "ingest_finviz", boom)
+    world, alerts = World(), RecordingAlerts()
+    result = run_batch(RUN, sources=world.sources(), alerts=alerts)
+    assert result.status == "failed" and not result.scored
+    assert "finviz_failed" in alerts.kinds()
+    assert status_of(result.run)["finviz"] == "failed"
+    assert status_of(result.run)["score"] == "skipped"  # nothing to score
+    assert ScoreRun.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_a_crash_after_the_sources_does_not_leave_the_run_running() -> None:
+    from apps.platform.models import Setting
+
+    Setting.objects.update_or_create(key="batch.formula", defaults={"value": "no_such_formula"})
+    world, alerts = World(), RecordingAlerts()
+    result = run_batch(RUN, sources=world.sources(), alerts=alerts)
+    assert result.status == "failed"
+    assert result.run is not None
+    result.run.refresh_from_db()
+    assert result.run.status == "failed" and result.run.finished_at is not None
+    assert "batch_failed" in alerts.kinds()
+    assert status_of(result.run)["batch"] == "failed"
+    assert (
+        "no_such_formula"
+        in next(s for s in result.run.steps if s["step_name"] == "batch")["error_text"]
+    )
+
+
+@pytest.mark.django_db
+def test_a_resumed_run_keeps_the_partial_flag_of_its_finished_finviz_step() -> None:
+    run = f.pipeline_run(
+        stage="batch",
+        steps=[
+            {
+                "step_name": "finviz",
+                "status": "ok",
+                "detail": {"failed_checks": ["industry_changes finviz.industry"]},
+            }
+        ],
+    )
+    batch = batch_module._Batch(run, RUN, MARKET, Sources(), RecordingAlerts(), "manual")
+    assert batch.partial is True
+    clean = f.pipeline_run(
+        stage="batch",
+        as_of_date=date(2026, 10, 9),
+        steps=[{"step_name": "finviz", "status": "ok", "detail": {"failed_checks": []}}],
+    )
+    assert (
+        batch_module._Batch(clean, RUN, MARKET, Sources(), RecordingAlerts(), "manual").partial
+        is False
+    )

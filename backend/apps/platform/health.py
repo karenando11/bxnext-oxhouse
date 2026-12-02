@@ -97,6 +97,7 @@ def _inputs() -> dict[str, Any] | None:
     states: dict[str, Counter[str]] = {"runway": Counter(), "catalyst": Counter()}
     half_age: Counter[str] = Counter()
     missing: Counter[str] = Counter()
+    limits = {name: max_age(name) if name in DEFAULT_MAX_AGES else 0 for name in states}
     rows = ScoreResult.objects.filter(score_run=run).values_list(
         "input_resolution", "missing_inputs"
     )
@@ -108,8 +109,7 @@ def _inputs() -> dict[str, Any] | None:
             if not item:
                 continue
             states[name][item["state"]] += 1
-            limit = max_age(name) if name in DEFAULT_MAX_AGES else 0
-            if item["state"] == "carried" and (item.get("age_days") or 0) * 2 > limit:
+            if item["state"] == "carried" and (item.get("age_days") or 0) * 2 > limits[name]:
                 half_age[name] += 1
     return {
         "score_run_id": run.pk,
