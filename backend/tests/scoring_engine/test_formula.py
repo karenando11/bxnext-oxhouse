@@ -19,8 +19,6 @@ from scoring_engine import (
     CompositeConfig,
     ConfigError,
     FormulaConfig,
-    FormulaImmutableError,
-    FormulaRegistry,
     FormulaVersion,
     MilestoneConfig,
     MilestoneInput,
@@ -224,62 +222,6 @@ def test_bucket_tables_survive_a_round_trip_as_tuples() -> None:
     loaded = FormulaVersion.from_plain(PARITY.to_plain())
     assert isinstance(loaded.config.cash_health.quick_ratio_buckets, tuple)
     assert loaded.config.topology.bucket_cutoffs[0] == ("Nano", 25.0)
-
-
-# --------------------------------------------------------------------------- T4.5 immutability
-
-
-def test_content_hash_ignores_name_and_notes_but_not_values() -> None:
-    renamed = dataclasses.replace(PARITY, name="other", notes="n")
-    assert renamed.content_hash() == PARITY.content_hash()
-    assert (
-        version(composite=CompositeConfig(cash_weight=0.25)).content_hash() != PARITY.content_hash()
-    )
-    assert PARITY.with_quirks(carry_forward=True).content_hash() != PARITY.content_hash()
-
-
-def test_a_published_version_cannot_be_republished_with_different_content() -> None:
-    registry = FormulaRegistry()
-    registry.publish(PARITY)
-    registry.publish(PARITY)  # identical content is harmless
-    changed = dataclasses.replace(
-        PARITY, config=FormulaConfig(composite=CompositeConfig(cash_weight=0.25))
-    )
-    with pytest.raises(FormulaImmutableError, match="new version"):
-        registry.publish(changed)
-
-
-def test_a_used_version_cannot_be_edited() -> None:
-    registry = FormulaRegistry()
-    registry.publish(PARITY)
-    changed = dataclasses.replace(
-        PARITY, config=FormulaConfig(composite=CompositeConfig(cash_weight=0.25))
-    )
-    registry.edit(changed)  # not used yet, so it can still change
-    registry.mark_used("parity", 1)
-    with pytest.raises(FormulaImmutableError, match="used by a score run"):
-        registry.edit(PARITY)
-    assert registry.get("parity", 1) == changed
-
-
-def test_a_new_version_can_be_published_beside_a_used_one() -> None:
-    registry = FormulaRegistry()
-    registry.publish(PARITY)
-    registry.mark_used("parity", 1)
-    registry.publish(
-        dataclasses.replace(
-            PARITY, version=2, config=FormulaConfig(composite=CompositeConfig(cash_weight=0.25))
-        )
-    )
-    assert registry.get("parity", 2).config.composite.cash_weight == 0.25
-
-
-def test_marking_or_editing_an_unknown_version_fails() -> None:
-    registry = FormulaRegistry()
-    with pytest.raises(KeyError):
-        registry.mark_used("nope", 1)
-    with pytest.raises(KeyError):
-        registry.edit(PARITY)
 
 
 # ------------------------------------------------------------------------ T4.3 quirk switches

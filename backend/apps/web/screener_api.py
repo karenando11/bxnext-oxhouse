@@ -13,7 +13,6 @@ import math
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest, HttpResponse, JsonResponse
@@ -22,6 +21,7 @@ from django.views.decorators.http import require_GET, require_http_methods
 
 from apps.companies.models import TickerHistory
 from apps.platform.calendar import trading_days_between
+from apps.platform.schedule import MARKET_TZ
 from apps.platform.settings_store import get_int_setting
 from apps.screener.filters import (
     DEFAULT_NEAR_LINE_MARGIN,
@@ -39,7 +39,6 @@ from apps.web.auth_views import api_login_required, error, read_json
 from apps.web.models import CompanyPage
 from scoring_engine import display_score
 
-MARKET_TIMEZONE = ZoneInfo("America/New_York")
 DEFAULT_STALE_DAYS = 3
 MAX_FUNNEL_DAYS = 365
 NUMERIC_FILTERS = (
@@ -77,7 +76,7 @@ PAGE_FIELDS = (
 
 
 def market_today() -> date:
-    return datetime.now(MARKET_TIMEZONE).date()
+    return datetime.now(MARKET_TZ).date()
 
 
 @dataclass(frozen=True)

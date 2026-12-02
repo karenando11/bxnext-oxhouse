@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import os
 import socket
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +38,7 @@ def runway_path() -> Path:
 
 
 GOLDEN_DAY = date(2026, 10, 12)
+GOLDEN_NOW = datetime(2026, 10, 12, 20, 30, tzinfo=UTC)  # 16:30 US Eastern
 
 
 @pytest.fixture
@@ -53,7 +54,7 @@ def golden_day(golden_path: Path, runway_path: Path) -> tuple[Any, list[dict[str
     from apps.scoring.service import run_scoring
 
     load_golden(golden_path, runway_path)
-    run = run_scoring(GOLDEN_DAY)
+    run = run_scoring(GOLDEN_DAY, now=GOLDEN_NOW)  # the old system's 16:30 snapshot time
     with golden_path.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     stored = {r["ticker"]: float(r["composite_score"]) for r in rows}

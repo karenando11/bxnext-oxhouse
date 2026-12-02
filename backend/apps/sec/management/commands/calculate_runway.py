@@ -7,12 +7,11 @@ Run it after ``collect_sec``. A repeat run for the same day replaces that day's 
 
 from __future__ import annotations
 
-from datetime import date, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import BaseCommand, CommandParser
 
+from apps.platform.commandutils import parse_day
 from apps.sec.runway_service import calculate_universe
 
 
@@ -24,14 +23,7 @@ class Command(BaseCommand):
         parser.add_argument("--ticker", action="append", help="Only this ticker (repeatable).")
 
     def handle(self, *args: Any, **options: Any) -> None:
-        try:
-            day = (
-                date.fromisoformat(options["date"])
-                if options["date"]
-                else datetime.now(ZoneInfo("America/New_York")).date()
-            )
-        except ValueError as exc:
-            raise CommandError(f"Not a date: {options['date']}") from exc
+        day = parse_day(options["date"])
         result = calculate_universe(day, tickers=options["ticker"])
         counts = ", ".join(f"{n} {s}" for s, n in sorted(result.by_status.items()))
         self.stdout.write(

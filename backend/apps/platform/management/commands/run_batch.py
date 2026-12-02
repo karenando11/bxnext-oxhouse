@@ -16,14 +16,13 @@ Example crontab (the host's clock is set to US Eastern, or use CRON_TZ):
 
 from __future__ import annotations
 
-from datetime import date, datetime
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from apps.platform.batch import replay_sources, run_batch
+from apps.platform.commandutils import parse_day
 from apps.platform.models import PipelineRun
 
 
@@ -41,14 +40,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
-        try:
-            day = (
-                date.fromisoformat(options["date"])
-                if options["date"]
-                else datetime.now(ZoneInfo("America/New_York")).date()
-            )
-        except ValueError as exc:
-            raise CommandError(f"Not a date: {options['date']}") from exc
+        day = parse_day(options["date"])
         sources = None
         if options["dry_run"]:
             if not options["fixtures"]:

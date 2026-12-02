@@ -36,10 +36,8 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from datetime import time as clock_time
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from django.db import connection, transaction
 
@@ -53,6 +51,7 @@ from apps.platform.alert_rules import evaluate_alerts
 from apps.platform.alerts import AlertSink, DedupAlerts, default_sink
 from apps.platform.calendar import market_date_for
 from apps.platform.models import PipelineRun
+from apps.platform.schedule import MARKET_TZ, deadline_for, scheduled_start, settings_holidays
 from apps.platform.settings_store import get_setting
 from apps.platform.steps import StepRecorder
 from apps.scoring.models import ScoreRun
@@ -70,10 +69,7 @@ from apps.web.models import CompanyPage
 
 logger = logging.getLogger(__name__)
 
-MARKET_TZ = ZoneInfo("America/New_York")
 LOCK_KEY = 7_160_001  # the advisory lock of the daily batch
-DEFAULT_START_ET = "06:00"
-DEFAULT_DEADLINE_ET = "07:00"
 DEFAULT_FORMULA = "production"
 
 # Finviz columns that feed the scores. One blank for every company stops scoring.
@@ -155,20 +151,6 @@ def batch_lock() -> Iterator[bool]:
 # ------------------------------------------------------------------------------ the time budget
 
 
-def _at(day: date, text: str) -> datetime:
-    hour, minute = (int(part) for part in text.split(":"))
-    return datetime.combine(day, clock_time(hour, minute), tzinfo=MARKET_TZ)
-
-
-def scheduled_start(run_date: date) -> datetime:
-    """06:00 US Eastern on the run date (setting ``schedule.batch_start_et``), as an aware time."""
-    return _at(run_date, str(get_setting("schedule.batch_start_et", DEFAULT_START_ET)))
-
-
-def deadline_for(run_date: date) -> datetime:
-    return _at(run_date, str(get_setting("schedule.batch_deadline_et", DEFAULT_DEADLINE_ET)))
-
-
 class OverrunWatch:
     """Sends one alert, naming the step in progress, if the batch runs past its deadline."""
 
@@ -207,11 +189,6 @@ class OverrunWatch:
 
 
 # --------------------------------------------------------------------------- the batch itself
-
-
-def _settings_holidays() -> list[date]:
-    raw = get_setting("market_holidays", []) or []
-    return [date.fromisoformat(str(item)) for item in raw]
 
 
 def _already_described(market_day: date, run_date: date) -> bool:
@@ -640,7 +617,7 @@ def _run_locked(
     alerts: AlertSink,
     seconds_to_deadline: float | None,
 ) -> BatchResult:
-    holidays = _settings_holidays()
+    holidays = settings_holidays()
     market_day = market_date_for(run_date, holidays)
     new_day = not _already_described(market_day, run_date)
     run, resumed = _open_run(run_date, market_day, trigger)

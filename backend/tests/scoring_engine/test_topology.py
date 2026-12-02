@@ -19,7 +19,7 @@ from scoring_engine import (
     peer_group_key,
     recency_from_z,
     scores_from_z,
-    topology_scores,
+    z_scores,
 )
 
 # Reference calculator example (OxHouse Screen Snapshot Reference workbook): eight synthetic
@@ -134,7 +134,6 @@ def test_zero_mad_gives_zero_z() -> None:
 
 def test_calculator_example_z_scores() -> None:
     stats = group_statistics([metrics(v) for v in CALCULATOR_PEERS])
-    from scoring_engine import z_scores
 
     z = z_scores(metrics(CALCULATOR_EXAMPLE), stats)
     expected = [5.971, 5.529, 7.95, 3.805, -3.0, -3.0, 4.208]
@@ -234,7 +233,7 @@ def test_recency_decision_table(week: float, month: float, ytd: float, recency: 
 
 def test_reference_calculator_example() -> None:
     stats = group_statistics([metrics(v) for v in CALCULATOR_PEERS])
-    scores = topology_scores(metrics(CALCULATOR_EXAMPLE), stats)
+    scores = scores_from_z(z_scores(metrics(CALCULATOR_EXAMPLE), stats))
 
     assert scores.outlier == 10.0  # raw value is above 10 and is clamped
     assert scores.divergence == pytest.approx(22.418, abs=1e-3)

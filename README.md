@@ -215,7 +215,8 @@ python manage.py screen_day 2026-10-12
 
 This stores the default screen for the latest completed score run of that day (every company, with
 every filter it failed) and writes the funnel events against the previous day. Ad-hoc screens with
-any filters are computed live from the stored scores by `apps.screener.service.adhoc_screen`.
+any filters are computed live from the stored scores (`screen(load_rows(run), config)`), and the API
+applies them to the `company_page` read model.
 
 ### API
 

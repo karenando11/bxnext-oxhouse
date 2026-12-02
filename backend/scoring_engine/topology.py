@@ -239,15 +239,6 @@ def scores_from_z(z: Mapping[str, float], config: TopologyConfig = DEFAULT_CONFI
     return PeerScores(outlier=outlier, divergence=divergence, recency=recency_from_z(z, config))
 
 
-def topology_scores(
-    metrics: Mapping[str, float | None],
-    stats: Mapping[str, DimensionStat],
-    config: TopologyConfig = DEFAULT_CONFIG,
-) -> PeerScores:
-    """Scores for one company against explicit group statistics (non-sparse path)."""
-    return scores_from_z(z_scores(metrics, stats, config), config)
-
-
 def compute_topology(
     companies: Sequence[CompanyPeerInput], config: TopologyConfig = DEFAULT_CONFIG
 ) -> TopologyOutput:

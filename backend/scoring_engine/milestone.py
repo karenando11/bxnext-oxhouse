@@ -241,8 +241,8 @@ def milestone(
     # An identified catalyst is an upcoming date or an active late-stage trial.
     if clinical_scored:
         upcoming_date = clinical_days is not None and clinical_days > 0
-    elif completion is not None:
-        upcoming_date = _readout_days_out(_days_until(completion, now), config) > 0
+    elif completion_days is not None:
+        upcoming_date = completion_days > 0
     else:
         upcoming_date = False
     identified = upcoming_date or has_active_3 or has_active_2

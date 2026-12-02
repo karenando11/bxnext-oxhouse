@@ -6,7 +6,6 @@ thousands of shares, percentages as plain numbers (12.4 means 12.4%), money in U
 
 from __future__ import annotations
 
-from django.contrib.postgres.fields import ArrayField
 from django.db import models
 
 from apps.companies.models import Company
@@ -136,30 +135,3 @@ class ShortVolumeDaily(models.Model):
             )
         ]
         indexes = [models.Index(fields=["company", "-trade_date"], name="shortvolume_company_date")]
-
-
-class ShortVolumeMetric(models.Model):
-    """Read-only view over ``ShortVolumeDaily`` for today's market date (see the migration).
-
-    ``latest_ratio`` is short volume divided by total volume, 0 to 1 at four decimals. The 30-day
-    average includes the latest 5 days (a parity quirk of the current system).
-    """
-
-    company = models.OneToOneField(Company, primary_key=True, on_delete=models.DO_NOTHING)
-    as_of_date = models.DateField()
-    latest_trade_date = models.DateField()
-    latest_ratio = models.DecimalField(max_digits=8, decimal_places=4, null=True)
-    avg_ratio_5d = models.FloatField(null=True)
-    avg_ratio_30d = models.FloatField(null=True)
-    delta_pts = models.FloatField(null=True, help_text="Percentage points, 5-day minus 30-day.")
-    trend = models.CharField(max_length=8, null=True)  # noqa: DJ001
-    days_in_5d = models.IntegerField()
-    days_in_30d = models.IntegerField()
-    status = models.CharField(max_length=24)
-    reason_codes = ArrayField(models.CharField(max_length=40), default=list)
-    age_days = models.IntegerField()
-    is_stale = models.BooleanField()
-
-    class Meta:
-        managed = False
-        db_table = "short_volume_metric"

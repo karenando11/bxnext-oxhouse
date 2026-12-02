@@ -5,11 +5,11 @@ python manage.py score_day 2026-10-12 [--formula parity] [--formula-version 1]
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
+from apps.platform.commandutils import parse_day
 from apps.scoring.service import ScoreRunFailed, run_scoring
 
 
@@ -24,10 +24,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
-        try:
-            day = date.fromisoformat(options["day"])
-        except ValueError as exc:
-            raise CommandError(f"Not a date: {options['day']}") from exc
+        day = parse_day(options["day"])
         try:
             run = run_scoring(
                 day, formula_name=options["formula"], formula_version=options["formula_version"]

@@ -540,7 +540,7 @@ Feature: Versioned scoring configuration
 - A4.1 Parity version reproduces the whole golden suite.
 - A4.2 Every constant in Steps 1 to 3 is read from configuration.
 - A4.3 Each switch has a test showing both behaviours. `earnings_past_is_imminent` and `runway_as_filed` are tested in Step 4; `ocf_ytd_naive_sum` and `trial_burn_on_profitable` are tested in Step 12 and `carry_forward` in Step 15, where those behaviours are implemented. Step 4 stores and validates all five.
-- A4.4 A formula version used by a run cannot be modified (modelled in memory in Step 4; enforced by the database from Step 5).
+- A4.4 A formula version used by a run cannot be modified (enforced by a database trigger, tested in `test_data_model.py` and `test_score_run.py`).
 
 **Open items**
 | Item | Default |
@@ -556,7 +556,7 @@ Feature: Versioned scoring configuration
 | T4.2 | Unit | Alter each constant, confirm the right output moves | Only the expected output changes |
 | T4.3 | Unit | Each switch both ways | As table |
 | T4.4 | Unit | Schema validation with bad keys and types | Named errors |
-| T4.5 | Unit, then integration | Edit a used version | Rejected (in-memory registry now; database check in Step 5) |
+| T4.5 | Integration | Edit a used version | Rejected by the database trigger |
 
 ---
 
@@ -753,7 +753,7 @@ Feature: Scoring a day from stored data
 |---|---|
 | Keep superseded runs forever | Yes, with optional pruning of non-candidate JSON after a retention window |
 | Which runway and catalyst rows a run uses | The latest rows dated on or before the day, with no staleness check; Step 15 adds the fresh, carried-forward and expired resolution and fills `carried_inputs` |
-| The scorer's "now" | Built as 16:30 US Eastern on the run's day (20:30 UTC in October), matching the golden day. **Changes with the 06:00 batch:** the scheduled batch time, 06:00 US Eastern on the run's day (a setting). The golden-day tests keep passing 16:30 explicitly. To change in Step 16 |
+| The scorer's "now" | The batch passes its scheduled start (06:00 US Eastern on the run date, setting `schedule.batch_start_et`). When a caller gives none (for example `score_day`), a day that was scored before is scored again at the same time, so a manual re-run reproduces the batch's numbers; a day never scored gets 06:00 on the next trading day. The golden-day tests pass 16:30 US Eastern explicitly, the old system's snapshot time |
 | Run statuses | `running`, `complete`, `superseded` (a later complete run for the same day exists) and `failed` (with `error_text`); readers use the latest `complete` run |
 
 **Test plan**

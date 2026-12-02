@@ -30,6 +30,7 @@ from apps.marketdata.models import FinvizSnapshot
 from apps.platform.bulk import upsert
 from apps.platform.models import PipelineRun, SourceCall
 from apps.platform.reasons import REASON_CODES
+from apps.platform.schedule import MARKET_TZ
 from apps.sec.models import RunwayCalc
 from apps.trials.models import CatalystSignal
 
@@ -169,7 +170,7 @@ def load_golden(export: Path, runway_export: Path | None = None) -> LoadResult:
     rows = _read(export)
     result = LoadResult()
     snapshot_at = _snapshot_time(rows)
-    day = snapshot_at.astimezone(_eastern()).date()
+    day = snapshot_at.astimezone(MARKET_TZ).date()
     with transaction.atomic():
         run, _ = PipelineRun.objects.get_or_create(
             stage=PipelineRun.Stage.MARKET,
@@ -193,12 +194,6 @@ def load_golden(export: Path, runway_export: Path | None = None) -> LoadResult:
             _fixture_call(runway_export, run, snapshot_at)  # provenance of the overlay file
             _overlay_runway(runway_export, companies, result)
     return result
-
-
-def _eastern() -> Any:
-    from zoneinfo import ZoneInfo
-
-    return ZoneInfo("America/New_York")
 
 
 def _text(row: dict[str, str], column: str) -> str:

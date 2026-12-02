@@ -8,12 +8,11 @@ that day's rows.
 
 from __future__ import annotations
 
-from datetime import date, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import BaseCommand, CommandParser
 
+from apps.platform.commandutils import parse_day
 from apps.trials.catalyst_service import derive_universe
 
 
@@ -25,14 +24,7 @@ class Command(BaseCommand):
         parser.add_argument("--ticker", action="append", help="Only this ticker (repeatable).")
 
     def handle(self, *args: Any, **options: Any) -> None:
-        try:
-            day = (
-                date.fromisoformat(options["date"])
-                if options["date"]
-                else datetime.now(ZoneInfo("America/New_York")).date()
-            )
-        except ValueError as exc:
-            raise CommandError(f"Not a date: {options['date']}") from exc
+        day = parse_day(options["date"])
         result = derive_universe(day, tickers=options["ticker"])
         sources = ", ".join(f"{n} {s}" for s, n in sorted(result.by_source.items()))
         self.stdout.write(f"{result.companies} companies for {day}: next event {sources}.")

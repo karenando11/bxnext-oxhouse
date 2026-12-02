@@ -5,8 +5,8 @@ parity switches (``Quirks``). It round-trips to plain JSON-safe data so Step 5 c
 ``formula_version.config`` and ``formula_version.quirks``. Loading is strict: an unknown key or a
 value of the wrong type fails with a message naming the key.
 
-Published versions are immutable. ``FormulaRegistry`` models the rule in memory; the database
-enforces the same rule from Step 5 on.
+A published version is immutable once a score run has used it; the database enforces that (a
+trigger on ``scoring_formulaversion``).
 """
 
 from __future__ import annotations
@@ -26,10 +26,6 @@ from scoring_engine.topology import TopologyConfig
 
 class ConfigError(ValueError):
     """A formula configuration is invalid; the message names the offending key."""
-
-
-class FormulaImmutableError(RuntimeError):
-    """An attempt to change a formula version that has been used by a score run."""
 
 
 @dataclass(frozen=True)
@@ -205,45 +201,3 @@ def _coerce_sequence(
             )
         return tuple(rows)
     return tuple(_coerce(item, sample, f"{path}[{i}]") for i, item in enumerate(value))
-
-
-# ----------------------------------------------------------------------------- immutability
-
-
-class FormulaRegistry:
-    """In-memory model of the formula_version table and its immutability rule."""
-
-    def __init__(self) -> None:
-        self._versions: dict[tuple[str, int], FormulaVersion] = {}
-        self._used: set[tuple[str, int]] = set()
-
-    def publish(self, formula: FormulaVersion) -> None:
-        """Add a version. Publishing identical content again is harmless; different is not."""
-        key = (formula.name, formula.version)
-        existing = self._versions.get(key)
-        if existing is not None and existing.content_hash() != formula.content_hash():
-            raise FormulaImmutableError(
-                f"{formula.name} v{formula.version} is already published; create a new version"
-            )
-        self._versions[key] = formula
-
-    def get(self, name: str, version: int) -> FormulaVersion:
-        return self._versions[(name, version)]
-
-    def mark_used(self, name: str, version: int) -> None:
-        """Record that a score run used this version, which freezes it."""
-        if (name, version) not in self._versions:
-            raise KeyError(f"{name} v{version} is not published")
-        self._used.add((name, version))
-
-    def edit(self, formula: FormulaVersion) -> None:
-        """Replace a version's content; rejected once a score run has used it."""
-        key = (formula.name, formula.version)
-        if key in self._used:
-            raise FormulaImmutableError(
-                f"{formula.name} v{formula.version} was used by a score run; "
-                "create a new version instead"
-            )
-        if key not in self._versions:
-            raise KeyError(f"{formula.name} v{formula.version} is not published")
-        self._versions[key] = formula

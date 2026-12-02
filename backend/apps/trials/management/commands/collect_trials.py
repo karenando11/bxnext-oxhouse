@@ -8,12 +8,11 @@ study is stored again only when its content changed since the last run.
 
 from __future__ import annotations
 
-from datetime import date, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import BaseCommand, CommandParser
 
+from apps.platform.commandutils import parse_day
 from apps.trials.collector import collect_trials
 
 
@@ -25,14 +24,7 @@ class Command(BaseCommand):
         parser.add_argument("--ticker", action="append", help="Only this ticker (repeatable).")
 
     def handle(self, *args: Any, **options: Any) -> None:
-        try:
-            day = (
-                date.fromisoformat(options["date"])
-                if options["date"]
-                else datetime.now(ZoneInfo("America/New_York")).date()
-            )
-        except ValueError as exc:
-            raise CommandError(f"Not a date: {options['date']}") from exc
+        day = parse_day(options["date"])
         r = collect_trials(day, tickers=options["ticker"])
         self.stdout.write(
             f"{r.companies} companies, {r.queries} sponsor queries for {day}: "

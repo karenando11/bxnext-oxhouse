@@ -15,10 +15,9 @@ from django.test.utils import CaptureQueriesContext
 from apps.companies.models import Company
 from apps.scoring.models import ScoreResult, ScoreRun
 from apps.scoring.service import latest_complete_run
-from apps.screener.filters import ScreenConfig, near_the_line
+from apps.screener.filters import ScreenConfig, near_the_line, screen
 from apps.screener.models import FunnelEvent, ScreenMember, ScreenRun
 from apps.screener.service import (
-    adhoc_screen,
     load_rows,
     materialise_default_screen,
     previous_screen_run,
@@ -52,13 +51,13 @@ def new_run(day: date) -> ScoreRun:
 
 
 @pytest.mark.django_db
-def test_an_adhoc_screen_reads_stored_scores_and_writes_nothing() -> None:
+def test_screening_reads_stored_scores_and_writes_nothing() -> None:
     run = new_run(DAY1)
     scored_company(run, "AAA", 7.0)
     scored_company(run, "BBB", 4.0)
     scored_company(run, "CCC", 6.0, price=0.5)
     before = (ScoreResult.objects.count(), ScreenRun.objects.count(), ScreenMember.objects.count())
-    outcomes = adhoc_screen(run, ScreenConfig())
+    outcomes = screen(load_rows(run), ScreenConfig())
     assert [(o.row.ticker, o.passed) for o in outcomes] == [
         ("AAA", True),
         ("BBB", False),
@@ -80,7 +79,7 @@ def test_many_filter_sets_reuse_one_load_without_further_queries() -> None:
     rows = load_rows(run)
     with CaptureQueriesContext(connection) as queries:
         for floor in (5.0, 5.5, 6.0, 6.5):
-            adhoc_screen(run, ScreenConfig(composite_floor=floor), rows)
+            screen(rows, ScreenConfig(composite_floor=floor))
     assert len(queries) == 0
 
 
@@ -98,7 +97,7 @@ def test_a_company_without_a_snapshot_is_excluded_for_missing_fields() -> None:
     company = f.company()
     f.ticker(company, ticker="NOSNAP")
     f.score_result(run, company, composite=8.0)
-    outcome = adhoc_screen(run, ScreenConfig())[0]
+    outcome = screen(load_rows(run), ScreenConfig())[0]
     assert outcome.reasons == (
         "mcap_missing",
         "price_missing",
@@ -214,7 +213,7 @@ def test_near_the_line_over_stored_scores() -> None:
     scored_company(run, "FAR", 3.0)
     scored_company(run, "PRICE", 6.0, price=0.5)
     config = ScreenConfig()
-    near = near_the_line(adhoc_screen(run, config), config)
+    near = near_the_line(screen(load_rows(run), config), config)
     assert [o.row.ticker for o in near] == ["PRICE", "CLOSE"]
 
 
@@ -252,8 +251,8 @@ def test_default_screen_counts_on_the_golden_day(
         mcap_min_musd=None, mcap_max_musd=None, price_min=None, avg_vol_min_k=None,
         shares_outstanding_max_m=None, outlier_floor=None,
     )  # fmt: skip
-    assert sum(o.passed for o in adhoc_screen(run, composite_only, rows)) == 339
-    assert sum(o.passed for o in adhoc_screen(run, ScreenConfig(), rows)) == 139
+    assert sum(o.passed for o in screen(rows, composite_only)) == 339
+    assert sum(o.passed for o in screen(rows, ScreenConfig())) == 139
 
 
 @pytest.mark.golden
@@ -263,7 +262,7 @@ def test_composite_floor_sensitivity_on_the_golden_day(
     golden_day: tuple[ScoreRun, list[dict[str, str]]], floor: float, count: int
 ) -> None:
     run, _ = golden_day
-    outcomes = adhoc_screen(run, ScreenConfig(composite_floor=floor))
+    outcomes = screen(load_rows(run), ScreenConfig(composite_floor=floor))
     assert sum(o.passed for o in outcomes) == count
 
 
@@ -273,7 +272,7 @@ def test_every_excluded_golden_company_lists_its_failed_filters(
     golden_day: tuple[ScoreRun, list[dict[str, str]]],
 ) -> None:
     run, _ = golden_day
-    outcomes = adhoc_screen(run, ScreenConfig())
+    outcomes = screen(load_rows(run), ScreenConfig())
     excluded = [o for o in outcomes if not o.passed]
     assert len(excluded) == 1053 - 139
     assert all(o.reasons for o in excluded)
@@ -286,10 +285,10 @@ def test_golden_ordering_is_stable_and_deterministic(
     golden_day: tuple[ScoreRun, list[dict[str, str]]],
 ) -> None:
     run, _ = golden_day
-    first = [o.row.ticker for o in adhoc_screen(run, ScreenConfig()) if o.passed]
-    second = [o.row.ticker for o in adhoc_screen(run, ScreenConfig()) if o.passed]
+    first = [o.row.ticker for o in screen(load_rows(run), ScreenConfig()) if o.passed]
+    second = [o.row.ticker for o in screen(load_rows(run), ScreenConfig()) if o.passed]
     assert first == second
-    composites = {o.row.ticker: o.row.composite for o in adhoc_screen(run, ScreenConfig())}
+    composites = {o.row.ticker: o.row.composite for o in screen(load_rows(run), ScreenConfig())}
     keys = [(-composites[t], t) for t in first]
     assert keys == sorted(keys)
 
@@ -301,7 +300,7 @@ def test_near_the_line_on_the_golden_day_matches_a_hand_computed_sample(
 ) -> None:
     run, rows = golden_day
     config = ScreenConfig()
-    near = {o.row.ticker for o in near_the_line(adhoc_screen(run, config), config)}
+    near = {o.row.ticker for o in near_the_line(screen(load_rows(run), config), config)}
 
     def reasons(r: dict[str, str]) -> list[str]:
         found = []

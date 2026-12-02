@@ -8,20 +8,12 @@ ones before it. ``--day`` fetches exactly that trading date again (a reload or a
 
 from __future__ import annotations
 
-from datetime import date, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import BaseCommand, CommandParser
 
 from apps.marketdata.finra.ingest import collect_short_volume
-
-
-def _day(text: str) -> date:
-    try:
-        return date.fromisoformat(text)
-    except ValueError as exc:
-        raise CommandError(f"Not a date: {text}") from exc
+from apps.platform.commandutils import parse_day
 
 
 class Command(BaseCommand):
@@ -32,12 +24,8 @@ class Command(BaseCommand):
         parser.add_argument("--day", action="append", help="Fetch exactly this date (repeatable).")
 
     def handle(self, *args: Any, **options: Any) -> None:
-        as_of = (
-            _day(options["date"])
-            if options["date"]
-            else datetime.now(ZoneInfo("America/New_York")).date()
-        )
-        days = [_day(d) for d in options["day"]] if options["day"] else None
+        as_of = parse_day(options["date"])
+        days = [parse_day(d) for d in options["day"]] if options["day"] else None
         result = collect_short_volume(as_of, dates=days)
         self.stdout.write(
             f"Run for {as_of}: {len(result.of('loaded'))} files loaded "

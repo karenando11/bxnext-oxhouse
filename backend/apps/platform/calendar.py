@@ -84,6 +84,15 @@ def previous_trading_day(day: date, extra_holidays: Iterable[date] = ()) -> date
     return candidate
 
 
+def next_trading_day(day: date, extra_holidays: Iterable[date] = ()) -> date:
+    """The first trading day strictly after ``day``."""
+    extra = set(extra_holidays)
+    candidate = day + timedelta(days=1)
+    while not is_trading_day(candidate, extra):
+        candidate += timedelta(days=1)
+    return candidate
+
+
 def market_date_for(run_date: date, extra_holidays: Iterable[date] = ()) -> date:
     """The market date a batch started on ``run_date`` describes: the last completed trading day."""
     return previous_trading_day(run_date, extra_holidays)

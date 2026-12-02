@@ -178,25 +178,3 @@ class SecForm4Transaction(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["filing", "line_no"], name="form4tx_filing_line")
         ]
-
-
-class InsiderMetricDaily(models.Model):
-    """Read-only view over the Form 4 tables for today's market date (see the migration)."""
-
-    company = models.OneToOneField(Company, primary_key=True, on_delete=models.DO_NOTHING)
-    as_of_date = models.DateField()
-    window_days = models.IntegerField()
-    filings_count = models.IntegerField(null=True)
-    open_market_buys_count = models.IntegerField(null=True)
-    open_market_sales_count = models.IntegerField(null=True)
-    officers_directors_buying_count = models.IntegerField(null=True)
-    officers_directors_selling_count = models.IntegerField(null=True)
-    pct_10b5_1_dollars = models.FloatField(null=True, help_text="Percent of sale dollars.")
-    status = models.CharField(max_length=24)
-    reason_codes = ArrayField(models.CharField(max_length=40), default=list)
-    age_days = models.IntegerField(null=True)
-    is_stale = models.BooleanField()
-
-    class Meta:
-        managed = False
-        db_table = "insider_metric_daily"

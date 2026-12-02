@@ -23,8 +23,6 @@ from scoring_engine.formula import (
     PARITY,
     ConfigError,
     FormulaConfig,
-    FormulaImmutableError,
-    FormulaRegistry,
     FormulaVersion,
     Quirks,
 )
@@ -62,7 +60,6 @@ from scoring_engine.topology import (
     peer_group_key,
     recency_from_z,
     scores_from_z,
-    topology_scores,
     z_scores,
 )
 
@@ -72,8 +69,6 @@ __all__ = [
     "PARITY",
     "ConfigError",
     "FormulaConfig",
-    "FormulaImmutableError",
-    "FormulaRegistry",
     "FormulaVersion",
     "Quirks",
     "RunwayAdjustConfig",
@@ -121,6 +116,5 @@ __all__ = [
     "recency_from_z",
     "round_half_up",
     "scores_from_z",
-    "topology_scores",
     "z_scores",
 ]

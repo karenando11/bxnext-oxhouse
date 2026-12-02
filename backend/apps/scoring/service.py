@@ -17,15 +17,16 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from datetime import UTC, date, datetime, time
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from django.db import transaction
 
 from apps.marketdata.models import FinvizSnapshot
+from apps.platform.calendar import next_trading_day
 from apps.platform.models import PipelineRun
+from apps.platform.schedule import scheduled_start, settings_holidays
 from apps.scoring.models import FormulaVersion, ScoreResult, ScoreRun
 from apps.scoring.resolver import max_age, resolve_catalysts, resolve_runways
 from apps.sec.models import RunwayCalc
@@ -33,8 +34,6 @@ from apps.trials.models import CatalystSignal
 from scoring_engine import DIMENSIONS, CompanyInputs, CompanyScores, score_universe_with_stats
 from scoring_engine import FormulaVersion as EngineFormula
 
-MARKET_TIMEZONE = ZoneInfo("America/New_York")
-STAGE_A_TIME = time(16, 30)  # the market snapshot is scored at 16:30 US Eastern
 BATCH_SIZE = 500
 
 # Inputs reported as missing when they are absent for a company.
@@ -60,9 +59,22 @@ class ScoreRunFailed(RuntimeError):
         self.run = run
 
 
-def stage_a_time(day: date) -> datetime:
-    """The scorer's 'now' for a day: 16:30 US Eastern, as an aware UTC timestamp."""
-    return datetime.combine(day, STAGE_A_TIME, tzinfo=MARKET_TIMEZONE).astimezone(UTC)
+def default_scored_at(market_day: date) -> datetime:
+    """The scorer's "now" when the caller gives none.
+
+    A day that was scored before is scored again at the same time, so a manual re-run reproduces
+    the batch's numbers. A day never scored gets the batch's scheduled start (06:00 US Eastern) on
+    the next trading day, which is when the batch that describes ``market_day`` runs.
+    """
+    earlier = (
+        ScoreRun.objects.filter(as_of_date=market_day)
+        .exclude(status=ScoreRun.Status.FAILED)
+        .order_by("-id")
+        .first()
+    )
+    if earlier is not None:
+        return earlier.scored_at
+    return scheduled_start(next_trading_day(market_day, settings_holidays()))
 
 
 def load_formula(
@@ -109,7 +121,7 @@ def run_scoring(
     """Score ``as_of_date`` and return the completed run. Raises ``ScoreRunFailed`` on error."""
     stored, engine = load_formula(formula_name, formula_version)
     finviz_day = finviz_as_of_date or as_of_date
-    scored_at = now or stage_a_time(as_of_date)
+    scored_at = now or default_scored_at(as_of_date)
     if pipeline_run is None:
         pipeline_run = (
             PipelineRun.objects.filter(stage=PipelineRun.Stage.MARKET, as_of_date=as_of_date)

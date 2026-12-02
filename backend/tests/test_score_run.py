@@ -19,10 +19,10 @@ from apps.platform.golden import load_golden
 from apps.scoring.models import FormulaVersion, ScoreResult, ScoreRun
 from apps.scoring.service import (
     ScoreRunFailed,
+    default_scored_at,
     latest_complete_run,
     load_formula,
     run_scoring,
-    stage_a_time,
 )
 from apps.sec.models import RunwayCalc
 from apps.trials.models import CatalystSignal
@@ -99,12 +99,42 @@ def test_a_day_is_scored_and_recorded(loaded: Path) -> None:
     assert ScoreResult.objects.filter(score_run=run).count() == 12
     assert (run.formula_version.name, run.formula_version.version) == ("parity", 1)
     assert run.finviz_as_of_date == DAY
-    assert run.scored_at == datetime(2026, 10, 12, 20, 30, tzinfo=UTC)  # 16:30 US Eastern
+    assert run.scored_at == datetime(2026, 10, 13, 10, 0, tzinfo=UTC)  # 06:00 US Eastern, next day
 
 
-def test_stage_a_time_follows_daylight_saving() -> None:
-    assert stage_a_time(date(2026, 10, 12)) == datetime(2026, 10, 12, 20, 30, tzinfo=UTC)
-    assert stage_a_time(date(2026, 12, 15)) == datetime(2026, 12, 15, 21, 30, tzinfo=UTC)
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("market_day", "scored_at"),
+    [
+        # Monday's data is scored by Tuesday's batch at 06:00 US Eastern (10:00 UTC in October)
+        (date(2026, 10, 12), datetime(2026, 10, 13, 10, 0, tzinfo=UTC)),
+        # ... and 11:00 UTC in December, after the clocks change
+        (date(2026, 12, 15), datetime(2026, 12, 16, 11, 0, tzinfo=UTC)),
+        # Friday's data is scored by Monday's batch
+        (date(2026, 10, 9), datetime(2026, 10, 12, 10, 0, tzinfo=UTC)),
+    ],
+)
+def test_an_unscored_day_defaults_to_the_batch_start_of_the_next_trading_day(
+    market_day: date, scored_at: datetime
+) -> None:
+    assert default_scored_at(market_day) == scored_at
+
+
+@pytest.mark.django_db
+def test_a_day_scored_before_is_rescored_at_the_same_time(loaded: Path) -> None:
+    custom = datetime(2026, 10, 13, 9, 15, tzinfo=UTC)
+    first = run_scoring(DAY, now=custom)
+    assert default_scored_at(DAY) == custom
+    second = run_scoring(DAY)  # a manual re-run, with no time given
+    assert second.scored_at == first.scored_at == custom
+    assert result_values(first) == result_values(second)
+
+
+@pytest.mark.django_db
+def test_a_failed_run_does_not_fix_the_time_of_later_runs() -> None:
+    with pytest.raises(ScoreRunFailed):
+        run_scoring(DAY, now=datetime(2026, 10, 13, 1, 0, tzinfo=UTC))  # no snapshots: it fails
+    assert default_scored_at(DAY) == datetime(2026, 10, 13, 10, 0, tzinfo=UTC)
 
 
 @pytest.mark.django_db
@@ -339,7 +369,7 @@ def _golden(path: Path) -> list[dict[str, str]]:
 def golden_run(golden_path: Path, runway_path: Path) -> tuple[ScoreRun, float]:
     load_golden(golden_path, runway_path)
     started = time.perf_counter()
-    run = run_scoring(DAY)
+    run = run_scoring(DAY, now=f.NOW)  # the old system's 16:30 snapshot time
     return run, time.perf_counter() - started
 
 
@@ -426,5 +456,5 @@ def test_a_full_universe_run_takes_under_ten_seconds(
 @pytest.mark.django_db
 def test_two_golden_runs_are_identical(golden_run: tuple[ScoreRun, float]) -> None:
     first, _ = golden_run
-    second = run_scoring(DAY)
+    second = run_scoring(DAY, now=f.NOW)
     assert result_values(first) == result_values(second)

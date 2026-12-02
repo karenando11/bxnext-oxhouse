@@ -1,7 +1,7 @@
 """Run screens over a stored score run and keep the funnel log.
 
-* Ad-hoc screens (any filters) are computed live from the stored scores and the Finviz snapshot
-  the run scored. Nothing is recomputed and nothing is written.
+* Any filters can be applied live: ``screen(load_rows(run), config)`` reads the stored scores and
+  the Finviz snapshot the run scored. Nothing is recomputed and nothing is written.
 * The default screen is materialised once per score run: a ``ScreenRun`` with one
   ``ScreenMember`` per company (passed or excluded, with every failed filter).
 * ``FunnelEvent`` rows record who entered or left the default list since the previous day.
@@ -59,15 +59,6 @@ def load_rows(score_run: ScoreRun) -> list[ScreenRow]:
             )
         )
     return rows
-
-
-def adhoc_screen(
-    score_run: ScoreRun,
-    config: ScreenConfig,
-    rows: list[ScreenRow] | None = None,
-) -> list[ScreenOutcome]:
-    """Screen a run with any filters. Pass ``rows`` to reuse one load across many filter sets."""
-    return screen(rows if rows is not None else load_rows(score_run), config)
 
 
 def default_definition() -> ScreenDefinition:

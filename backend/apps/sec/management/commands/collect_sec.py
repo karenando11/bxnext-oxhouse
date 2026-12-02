@@ -10,12 +10,11 @@ The User-Agent comes from the SEC_USER_AGENT environment variable (a name and a 
 
 from __future__ import annotations
 
-from datetime import date, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
+from apps.platform.commandutils import parse_day
 from apps.sec.collector import SecCollectionFailed, collect_sec
 from apps.sec.form4_collector import Form4Collector
 
@@ -33,14 +32,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
-        try:
-            day = (
-                date.fromisoformat(options["date"])
-                if options["date"]
-                else datetime.now(ZoneInfo("America/New_York")).date()
-            )
-        except ValueError as exc:
-            raise CommandError(f"Not a date: {options['date']}") from exc
+        day = parse_day(options["date"])
         form4 = None if options["skip_form4"] else Form4Collector(day)
         try:
             result = collect_sec(day, tickers=options["ticker"], form4_handler=form4)
