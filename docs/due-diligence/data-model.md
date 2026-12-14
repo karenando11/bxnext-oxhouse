@@ -10,7 +10,7 @@ As of 2026-12-08. A design proposal for review. Nothing here is built or migrate
 4. **High-volume series stay in typed tables** (13F holdings, short interest, news counts, prices, 8-K filings, trial detail). **Derived values are not stored;** they are computed when the dossier is built, from stored inputs, following the existing rule "store inputs, derive time-dependent values at read time".
 5. **Two clocks on everything,** as in Phase 1: the date a fact describes, and when we learned it. "What we knew on date D" is a query, not a copy.
 6. **A `dossier_snapshot` per company, category and date** merges the new facts with the screening data into the JSON the later analysis layer will read, one snapshot per category (Science, Fundamental, Market). Snapshots are frozen, so the analysis layer sees exactly what was known that day.
-7. **Screening data is reused where it already exists** (Finviz snapshot, SEC facts, runway, Form 4, FINRA short volume, ClinicalTrials.gov). Screening scores and ranks are not part of any dossier.
+7. **Screening data is reused where it already exists** (Finviz snapshot, SEC facts, runway, Form 4, FINRA short volume, ClinicalTrials.gov). Each overlapping data point from the original list has its own catalog row, marked `origin = screening`, that points at the existing table and column. The analysis layer asks for a data point by key and does not need to know whether it was collected by the screen or by this layer (section 4.1). Screening scores and ranks are not part of any dossier.
 
 ## 2. What already exists and how it is reused
 
@@ -54,9 +54,38 @@ Added for this layer:
 | Low-volume API facts (AdCom dates, orphan designations, patents, PTAB, litigation, CRLs) | `observation` + `evidence` (kind `api_record`) | Few rows per company, and they gain from one searchable library. |
 | High-volume or time-series API data: 8-K and other filings, 13F holdings, short interest, news counts and tone, price history, trial detail | Typed tables (section 6) | Many rows, fixed shape, queried by date. |
 | Derived data points | Not stored | Computed by the snapshot builder from stored inputs, with the formula version recorded in the snapshot. |
+| Data points the screener already stores | Existing screening tables, read in place (section 4.1) | Already collected daily. Copying them would create a second version of the truth. |
 | Fields with no free source | `observation` with status `not_available` and reason `source_not_available` | The library shows the gap instead of hiding it. |
 
 The `storage` column on each `datapoint_def` row records which of these applies, so the catalog is also the map of where to look.
+
+### 4.1 Overlap with the screening data
+
+The original 19-section list overlaps with what the screener already stores. Those data points are not re-collected, but they are part of the same catalog, so the analysis layer finds all of them the same way.
+
+**How they are made easy to reach**
+
+1. **One catalog row per overlapping data point** (or small group, such as "valuation ratios"), with `origin = screening` and `storage = screening`. `storage_ref` holds the table, the columns, the key columns and the as-of rule, for example `{table: finviz_snapshot, columns: [short_float_pct], as_of: latest_on_or_before, date_col: as_of_date}`.
+2. **One resolver,** `get_datapoint(company, key, as_of)`. For a diligence data point it reads `observation`. For a screening data point it reads the mapped table using the as-of rule. Both return the same item shape: key, value, effective date, observed date, age in days, confidence, source and an evidence link. For screening data the evidence is the `SourceCall` that loaded the row, confidence is `high` (a structured feed, no LLM) and carried-forward values keep their flag and age.
+3. **The snapshot builder uses only the resolver.** A dossier item for "short interest % of float" looks the same whether it came from Finviz or from the new FINRA short interest table, and a data point that has a screening part and a diligence part appears under one key family.
+4. **The library and API use the same resolver,** so a person looking at a company sees one list, with an origin label (screening or diligence).
+5. **No copy is made** of screening data into `observation`. The existing tables stay the single source, and a change to a screening collector shows up in the next snapshot.
+
+**Which original data points are covered**
+
+| Original section | Already stored by the screener | Existing table | What this layer adds |
+| --- | --- | --- | --- |
+| 1 Company news and events | Company name, sector, industry (identity only) | `finviz_snapshot`, `companies` | News, press releases and 8-K events (LLM documents, 8-K index) |
+| 2 Earnings and disclosure behavior | Next earnings date. Filing dates, so delayed reports can be spotted | `finviz_snapshot`, `sec_filing` | Beat or miss, guidance, call tone (LLM). 8-K item codes and acceptance time for the Friday 4:01pm and quiet-period flags (`sec_filing` columns) |
+| 4 Pipeline and milestones | Milestone proximity and upcoming catalysts from registry dates: next clinical event date and phase, overdue flag, active Phase 2 and Phase 3 counts | `catalyst_signal` | Company-stated timing and regulatory milestones (LLM). Binary event risk is derived from the catalyst date, the runway and the financing facts |
+| 5 Clinical trials | Registration, phase, status, conditions, interventions, sponsor, primary completion and completion dates, last update, and every observed change | `ct_study_version` | Enrollment, start date, endpoints, design, sites, results posted (new `detail` column). Slippage, enrollment speed, shortfall and results-posting delay are derived from the version history |
+| 9 Financials and SEC filings | 10-K and 10-Q facts (cash, operating cash flow, R&D and others), form type (filer type), monthly burn split into operating and trial, runway months, last financing date | `sec_fact`, `sec_filing`, `runway_calc` | Going-concern, covenants and cash structure (LLM). Burn trajectory is derived from the `runway_calc` history |
+| 10 Financings and dilution | Last financing date. Filing index, so S-3 and 424B filings can be found by form type | `runway_calc`, `sec_filing` | Financing events, terms, investors, overhangs (LLM). Runway contribution is derived |
+| 18 Ownership, insiders and short positions | Institutional and insider ownership and transactions (percent). All Form 4 items: who traded, buys and sales in shares and dollars, 10b5-1 flag, grants and exercises. Short % of float and days to cover. Daily short-sale volume | `finviz_snapshot`, `sec_form4_*`, `short_volume_daily` | 13F holders, bimonthly short interest (trend), borrow cost, activist reports (new tables, API, web). Catalyst proximity of insider trades and short trend are derived |
+| 19 Trading, options, analysts and sentiment | Price, volume, average and relative volume, market cap, float, performance, volatility, beta, ATR, moving averages, 52-week range, RSI | `finviz_snapshot` | Daily price history for XBI-relative momentum (new). Five-day exit test and position capacity are derived from price, volume and float. Options, analysts and sentiment are new |
+| 3, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17 | None | | All new |
+
+This mapping is a starting point. When the catalog is seeded, each screening field is checked against the real columns.
 
 ## 5. New tables
 
@@ -88,17 +117,18 @@ erDiagram
 | Column | Notes |
 | --- | --- |
 | `key` | Unique and stable, for example `sci.reg.pdufa_date`. |
+| `origin` | `diligence` (collected by this layer) or `screening` (already stored by the screener, section 4.1). |
 | `category` | `science`, `fundamental` or `market`. |
 | `section_no`, `section`, `name`, `definition` | From the field list. `definition` is the text given to the model. |
 | `value_type` | `text`, `number`, `date`, `bool`, `enum` or `json`. |
 | `unit`, `enum_values` | Units and closed vocabularies. |
 | `cardinality` | `single`, `per_asset`, `per_asset_indication`, `per_event` or `list`. |
 | `source_type` | `api`, `derived`, `llm_document`, `llm_web`, `best_effort` or `not_available`. |
-| `storage` and `storage_ref` | `observation`, `table` (with the table name), `derived`, or `not_available`. |
+| `storage` and `storage_ref` | `observation`, `table` (with the table name), `screening` (table, columns, key columns and as-of rule), `derived` (with the inputs and formula), or `not_available`. |
 | `pack_key` | The extraction pack that fills it, when there is one. |
 | `phase`, `active` | Build phase and whether it is currently collected. |
 
-Seeded from the field list by a data migration or fixture, and changed only by adding rows or deactivating them.
+Seeded from the field list (the 129 new data points) and from the existing screener fields (one row per field or small group), by a data migration or fixture. Changed only by adding rows or deactivating them.
 
 ### 5.2 `pack_version` (immutable prompt packs)
 
@@ -241,7 +271,7 @@ flowchart TD
 
 ### 8.1 Point-in-time rules
 
-Every screening table already carries a usable date, so "as of date D" is a simple, consistent rule for each source:
+Every screening table already carries a usable date, so "as of date D" is a simple, consistent rule for each source. These rules are stored in each screening catalog row (section 4.1), so the resolver applies them:
 
 | Source | As-of rule for date D |
 | --- | --- |
@@ -265,6 +295,8 @@ The builder assembles three JSON payloads per company and date. Each item carrie
 | Science | Observations tagged `science` | `ct_study_version` trial list and the catalyst signal |
 | Fundamental | Observations tagged `fundamental` | Finviz identity, valuation, balance sheet, margins, EPS growth and next earnings date; `sec_filing` index; `sec_fact` financial facts; `runway_calc` |
 | Market | Observations tagged `market`, plus 13F, short interest, news and price tables | Finviz price, size, performance, volatility, technicals, ownership percentages, short float and short ratio; FINRA daily short volume; Form 4 transactions |
+
+Screening data and diligence data are returned through the same resolver (section 4.1), so a snapshot lists the overlapping data points (trial history, runway, Form 4, short volume, technicals and so on) under their catalog keys, next to the new ones, with an origin label.
 
 **Derived items** (slippage, enrollment speed, milestone proximity, burn trajectory, runway contribution, squeeze mechanics and the like) are computed here from the stored inputs, and the snapshot records the builder version. Time-dependent values use the snapshot's date, not the wall clock.
 
@@ -290,7 +322,7 @@ The existing storage policy keeps no raw files in production, and the settings r
 
 ## 11. Decisions needed
 
-1. **Screening data in analysis.** Is the intent that raw screening data (Finviz, SEC, runway, Form 4, FINRA, trials) is used, while scores and ranks stay out, as the existing architecture says? And is `catalyst_signal` acceptable as data? It is a derived rule that also feeds the score, but it is a date and a count, not a score.
+1. **Screening data in analysis. Settled:** the overlapping data points from the original list are part of the dossier, reached through the catalog and one resolver (section 4.1). Scores and ranks stay out. `catalyst_signal` is treated as data (a date and a count that serves the original "upcoming catalysts" and "milestone proximity" points). Still to check when seeding: each overlap row against the real columns.
 2. **Stored snapshots.** I recommend storing `dossier_snapshot` rows, so the analysis layer reads a frozen, reproducible input for each date. The alternative is to build on demand, which is simpler but gives no record of what the analysis saw.
 3. **Document retention.** Is it acceptable to change the production policy to keep documents, using object storage later?
 4. **Correction rule** in section 8.4.
